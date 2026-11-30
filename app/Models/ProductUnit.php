@@ -144,10 +144,15 @@ class ProductUnit extends Model
      * never changes the answer, and a check from before networks were kept
      * says nothing about it (null).
      *
+     * Every other device and every other network is numbered in the order
+     * it first checked the serial, so a reader can tell one stranger
+     * checking five times from five strangers checking once: "Device 1",
+     * "Device 2". The reader's own device and network take no number.
+     *
      * A withdrawn code is not checked at all: the answer is that it was
      * withdrawn, and there is nothing a history would add to that.
      *
-     * @return array{status: ProductUnitStatus, checkId: int|null, checkedAt: string|null, earlierChecks: int, history: array<int, array{at: string, thisDevice: bool, thisNetwork: bool|null}>}
+     * @return array{status: ProductUnitStatus, checkId: int|null, checkedAt: string|null, earlierChecks: int, history: array<int, array{at: string, thisDevice: bool, device: int|null, thisNetwork: bool|null, network: int|null}>}
      */
     public function check(string $deviceHash, ?string $networkHash = null): array
     {
@@ -169,6 +174,9 @@ class ProductUnit extends Model
                 default => ProductUnitStatus::CheckedElsewhere,
             };
 
+            $devices = self::numberOthers($earlier->reverse()->pluck('device_hash')->all(), $deviceHash);
+            $networks = self::numberOthers($earlier->reverse()->pluck('network_hash')->all(), $networkHash);
+
             return [
                 'status' => $status,
                 'checkId' => $check->id,
@@ -179,13 +187,36 @@ class ProductUnit extends Model
                     ->map(fn (ProductUnitCheck $past) => [
                         'at' => (string) $past->created_at?->toIso8601String(),
                         'thisDevice' => hash_equals($past->device_hash, $deviceHash),
+                        'device' => $devices[$past->device_hash] ?? null,
                         'thisNetwork' => $past->network_hash === null || $networkHash === null
                             ? null
                             : hash_equals($past->network_hash, $networkHash),
+                        'network' => $past->network_hash === null ? null : ($networks[$past->network_hash] ?? null),
                     ])
                     ->values()
                     ->all(),
             ];
         });
+    }
+
+    /**
+     * Number every hash but the reader's own, from 1, in the order given.
+     *
+     * @param  array<int, string|null>  $hashes  oldest first
+     * @return array<string, int>
+     */
+    protected static function numberOthers(array $hashes, ?string $own): array
+    {
+        $numbers = [];
+
+        foreach ($hashes as $hash) {
+            if ($hash === null || isset($numbers[$hash]) || ($own !== null && hash_equals($hash, $own))) {
+                continue;
+            }
+
+            $numbers[$hash] = count($numbers) + 1;
+        }
+
+        return $numbers;
     }
 }

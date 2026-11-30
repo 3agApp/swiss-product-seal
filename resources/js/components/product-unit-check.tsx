@@ -204,6 +204,36 @@ export default function ProductUnitCheck({
     );
 }
 
+type HistoryEntry = UnitCheckResult['history'][number];
+
+/**
+ * Name the device an earlier check came from: the reader's own, another
+ * one by its number, or just "another device" for an answer kept from
+ * before devices were numbered.
+ */
+function deviceLabel(check: HistoryEntry, t: PublicTranslate): string {
+    if (check.thisDevice) {
+        return t('thisDevice');
+    }
+
+    return check.device == null
+        ? t('otherDevice')
+        : t('deviceNumber', { number: String(check.device) });
+}
+
+/**
+ * Name the network an earlier check came from, the same way.
+ */
+function networkLabel(check: HistoryEntry, t: PublicTranslate): string {
+    if (check.thisNetwork) {
+        return t('sameNetwork');
+    }
+
+    return check.network == null
+        ? t('otherNetwork')
+        : t('networkNumber', { number: String(check.network) });
+}
+
 /**
  * What the check found, and the checks that came before it.
  */
@@ -282,9 +312,7 @@ function Result({
                                             className="size-3"
                                             aria-hidden
                                         />
-                                        {check.thisDevice
-                                            ? t('thisDevice')
-                                            : t('otherDevice')}
+                                        {deviceLabel(check, t)}
                                     </span>
                                     {check.thisNetwork === null ? null : (
                                         <span
@@ -296,9 +324,7 @@ function Result({
                                                 className="size-3"
                                                 aria-hidden
                                             />
-                                            {check.thisNetwork
-                                                ? t('sameNetwork')
-                                                : t('otherNetwork')}
+                                            {networkLabel(check, t)}
                                         </span>
                                     )}
                                 </span>
