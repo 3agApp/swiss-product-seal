@@ -82,6 +82,7 @@ Route::middleware(['throttle:unit-check', SetPublicLocale::class])->group(functi
         ->name('products.public.unit');
 
     Route::post('p/{product:uuid}/check', [PublicProductController::class, 'check'])->name('products.public.check');
+    Route::post('p/{product:uuid}/report', [PublicProductController::class, 'report'])->name('products.public.report');
 
     Route::get('check', [CheckUnitController::class, 'show'])->name('check');
     Route::post('check', [CheckUnitController::class, 'store'])->name('check.store');

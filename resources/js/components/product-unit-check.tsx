@@ -1,11 +1,14 @@
 import { Form } from '@inertiajs/react';
 import {
+    CheckCircle2,
+    Flag,
     History,
     Search,
     ShieldCheck,
     ShieldX,
     Smartphone,
     TriangleAlert,
+    Wifi,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
@@ -14,6 +17,7 @@ import TurnstileField from '@/components/turnstile-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { formatPublicDate } from '@/lib/public-i18n';
 import type { PublicLocale, PublicTranslate } from '@/lib/public-i18n';
 import { cn } from '@/lib/utils';
@@ -25,6 +29,10 @@ type Props = {
     /** What the check the reader just made found, once they made one. */
     result: UnitCheckResult | null;
     checkUrl: string;
+    /** Where the reader reports that the earlier checks were not theirs. */
+    reportUrl: string;
+    /** Whether the reader just sent such a report. */
+    reportSent: boolean;
     /** Cloudflare Turnstile's public key, which the check form asks first. */
     turnstileSiteKey: string | null;
     locale: PublicLocale;
@@ -72,6 +80,8 @@ export default function ProductUnitCheck({
     serial,
     result,
     checkUrl,
+    reportUrl,
+    reportSent,
     turnstileSiteKey,
     locale,
     t,
@@ -102,6 +112,24 @@ export default function ProductUnitCheck({
 
                 {result ? (
                     <Result result={result} locale={locale} t={t} />
+                ) : null}
+
+                {result?.reportable ? (
+                    <ReportForm key={result.checkedAt} url={reportUrl} t={t} />
+                ) : null}
+
+                {reportSent ? (
+                    <p
+                        className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs leading-relaxed text-emerald-900"
+                        role="status"
+                        data-test="report-sent"
+                    >
+                        <CheckCircle2
+                            className="mt-0.5 size-4 shrink-0 text-emerald-600"
+                            aria-hidden
+                        />
+                        {t('reportSent')}
+                    </p>
                 ) : null}
 
                 <Form
@@ -240,21 +268,39 @@ function Result({
                                 <span className="tabular-nums">
                                     {formatPublicDate(check.at, locale, true)}
                                 </span>
-                                <span
-                                    className={cn(
-                                        'inline-flex shrink-0 items-center gap-1 font-medium',
-                                        check.thisDevice
-                                            ? 'text-emerald-700'
-                                            : 'text-amber-700',
+                                <span className="flex shrink-0 flex-wrap items-center justify-end gap-x-2.5 gap-y-0.5">
+                                    <span
+                                        className={cn(
+                                            'inline-flex items-center gap-1 font-medium',
+                                            check.thisDevice
+                                                ? 'text-emerald-700'
+                                                : 'text-amber-700',
+                                        )}
+                                        data-test="check-history-device"
+                                    >
+                                        <Smartphone
+                                            className="size-3"
+                                            aria-hidden
+                                        />
+                                        {check.thisDevice
+                                            ? t('thisDevice')
+                                            : t('otherDevice')}
+                                    </span>
+                                    {check.thisNetwork === null ? null : (
+                                        <span
+                                            className="inline-flex items-center gap-1 text-gray-600"
+                                            data-test="check-history-network"
+                                            data-same={check.thisNetwork}
+                                        >
+                                            <Wifi
+                                                className="size-3"
+                                                aria-hidden
+                                            />
+                                            {check.thisNetwork
+                                                ? t('sameNetwork')
+                                                : t('otherNetwork')}
+                                        </span>
                                     )}
-                                >
-                                    <Smartphone
-                                        className="size-3"
-                                        aria-hidden
-                                    />
-                                    {check.thisDevice
-                                        ? t('thisDevice')
-                                        : t('otherDevice')}
                                 </span>
                             </li>
                         ))}
@@ -264,8 +310,127 @@ function Result({
                             {t('historyMore', { count: String(hidden) })}
                         </p>
                     ) : null}
+                    {result.history.some(
+                        (check) => check.thisNetwork !== null,
+                    ) ? (
+                        <p
+                            className="mt-2 text-[11px] leading-relaxed opacity-70"
+                            data-test="check-network-hint"
+                        >
+                            {t('networkHint')}
+                        </p>
+                    ) : null}
                 </div>
             ) : null}
         </div>
+    );
+}
+
+/**
+ * Lets a reader who was told the code was checked before say that it was
+ * not them. Closed until asked for: most readers who see the warning know
+ * full well it was their partner, or themselves on another phone.
+ */
+function ReportForm({ url, t }: { url: string; t: PublicTranslate }) {
+    const [open, setOpen] = useState(false);
+
+    if (!open) {
+        return (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-700">
+                <span>{t('reportPrompt')}</span>
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setOpen(true)}
+                    className="h-8 border-amber-300 bg-white text-amber-800 hover:bg-amber-50"
+                    data-test="report-open"
+                >
+                    <Flag className="size-3.5" />
+                    {t('reportOpen')}
+                </Button>
+            </div>
+        );
+    }
+
+    return (
+        <Form
+            action={url}
+            method="post"
+            options={{ preserveScroll: true }}
+            className="space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-3.5"
+            data-test="report-form"
+        >
+            {({ errors, processing }) => (
+                <>
+                    <p className="text-xs leading-relaxed text-gray-700">
+                        {t('reportIntro')}
+                    </p>
+                    <div className="space-y-1.5">
+                        <Label
+                            htmlFor="report-message"
+                            className="text-xs text-gray-700"
+                        >
+                            {t('reportMessage')}
+                        </Label>
+                        <Textarea
+                            id="report-message"
+                            name="message"
+                            maxLength={1000}
+                            rows={3}
+                            placeholder={t('reportMessagePlaceholder')}
+                            className="border-gray-200 bg-white text-sm text-gray-900"
+                            data-test="report-message"
+                        />
+                        <InputError message={errors.message} />
+                    </div>
+                    <div className="space-y-1.5">
+                        <Label
+                            htmlFor="report-email"
+                            className="text-xs text-gray-700"
+                        >
+                            {t('reportEmail')}
+                        </Label>
+                        <Input
+                            id="report-email"
+                            name="contact_email"
+                            type="email"
+                            autoComplete="email"
+                            className="h-10 border-gray-200 bg-white text-sm text-gray-900 sm:max-w-72"
+                            data-test="report-email"
+                        />
+                        <p className="text-[11px] text-gray-500">
+                            {t('reportEmailHint')}
+                        </p>
+                        <InputError message={errors.contact_email} />
+                    </div>
+                    <InputError
+                        message={errors.report}
+                        data-test="report-error"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                        <Button
+                            type="submit"
+                            size="sm"
+                            disabled={processing}
+                            className="bg-amber-600 text-white hover:bg-amber-700"
+                            data-test="report-submit"
+                        >
+                            <Flag className="size-3.5" />
+                            {t('reportSubmit')}
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setOpen(false)}
+                            className="text-gray-600"
+                        >
+                            {t('reportCancel')}
+                        </Button>
+                    </div>
+                </>
+            )}
+        </Form>
     );
 }

@@ -3,10 +3,15 @@
 use App\Models\LabelBatch;
 use App\Models\Product;
 use App\Models\ProductUnit;
+use App\Models\ProductUnitCheck;
+use App\Models\ProductUnitReport;
+use App\Notifications\Products\UnitReported;
 use App\Support\Turnstile;
 use App\Support\UnitDevice;
+use App\Support\UnitNetwork;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -67,10 +72,10 @@ function aBrowser(): array
 /**
  * Check a packet's serial from a browser, with Turnstile passed.
  */
-function checkPacket(ProductUnit $unit, ?string $browser = null, ?string $serial = null, ?Product $on = null): TestResponse
+function checkPacket(ProductUnit $unit, ?string $browser = null, ?string $serial = null, ?Product $on = null, string $ip = '203.0.113.10'): TestResponse
 {
     cloudflareAnswers();
-    $test = test();
+    $test = test()->withServerVariables(['REMOTE_ADDR' => $ip]);
 
     if ($browser !== null) {
         $test = $test->withCookie(UnitDevice::COOKIE, $browser);
@@ -399,4 +404,174 @@ test('the reader\'s language is read off the switch\'s cookie, and the server an
     $this->withUnencryptedCookie('public_lang', 'xx')
         ->get($unit->url())
         ->assertInertia(fn (Assert $page) => $page->where('locale', 'en'));
+});
+
+test('a check keeps a hash of its network, never the address', function () {
+    $unit = aPacket();
+    [$browser] = aBrowser();
+
+    checkPacket($unit, $browser, ip: '198.51.100.23');
+
+    $check = $unit->checks()->sole();
+
+    expect($check->network_hash)->toHaveLength(64)
+        ->and($check->network_hash)->not->toContain('198.51.100')
+        ->and($check->network_hash)->toBe(hash_hmac('sha256', 'unit-network|198.51.100.0/24', (string) config('app.key')));
+});
+
+test('a network is the address\'s prefix', function (string $ip, ?string $prefix) {
+    expect(UnitNetwork::prefix($ip))->toBe($prefix);
+})->with([
+    'IPv4 keeps its first three parts' => ['198.51.100.23', '198.51.100.0/24'],
+    'IPv6 keeps its first 48 bits' => ['2001:db8:abcd:12::1', '20010db8abcd::/48'],
+    'IPv4 written as IPv6 is still IPv4' => ['::ffff:198.51.100.23', '198.51.100.0/24'],
+    'nonsense has none' => ['not-an-ip', null],
+]);
+
+test('each earlier check says whether it came from this device and this network', function () {
+    $unit = aPacket();
+    [$me] = aBrowser();
+    [$partner] = aBrowser();
+
+    checkPacket($unit, $me, ip: '198.51.100.10');           // same device, other network
+    checkPacket($unit, $partner, ip: '203.0.113.20');       // other device, same network
+    checkPacket($unit, $partner, ip: '192.0.2.30');         // other device, other network
+    checkPacket($unit, $me, ip: '203.0.113.40');            // same device, same network
+
+    checkPacket($unit, $me, ip: '203.0.113.99');
+
+    $this->get($unit->url())
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('checkResult.status', 'checked_elsewhere')
+            ->where('checkResult.history.0.thisDevice', true)
+            ->where('checkResult.history.0.thisNetwork', true)
+            ->where('checkResult.history.1.thisDevice', false)
+            ->where('checkResult.history.1.thisNetwork', false)
+            ->where('checkResult.history.2.thisDevice', false)
+            ->where('checkResult.history.2.thisNetwork', true)
+            ->where('checkResult.history.3.thisDevice', true)
+            ->where('checkResult.history.3.thisNetwork', false));
+});
+
+test('a check from before networks were kept says nothing about its network', function () {
+    [$owner] = aBrowser();
+    [$someoneElse] = aBrowser();
+
+    $unit = ProductUnit::factory()->checkedBy(hash_hmac('sha256', $owner, (string) config('app.key')))->create(['label_batch_id' => aPacket()->label_batch_id]);
+
+    checkPacket($unit, $someoneElse);
+
+    $this->get($unit->url())
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('checkResult.history.0.thisNetwork', null));
+});
+
+/**
+ * Report the packet the browser just checked.
+ *
+ * @param  array<string, mixed>  $data
+ */
+function reportPacket(ProductUnit $unit, array $data = [], ?Product $on = null): TestResponse
+{
+    return test()->post(route('products.public.report', ['product' => ($on ?? $unit->product)->uuid]), $data);
+}
+
+test('a buyer told the code was checked elsewhere can report it, and the distributor hears', function () {
+    Notification::fake();
+
+    [$user, $organization] = newOrganizationMember();
+    $product = Product::factory()->for($organization)->create(['supplier_connection_id' => newSupplierConnection($organization)->id]);
+    $unit = ProductUnit::factory()
+        ->for(LabelBatch::factory()->for($product)->for($organization), 'batch')
+        ->for($product)
+        ->checkedBy(str_repeat('a', 64))
+        ->create();
+    [$buyer] = aBrowser();
+
+    checkPacket($unit, $buyer);
+
+    $this->get($unit->url())
+        ->assertInertia(fn (Assert $page) => $page->where('checkResult.reportable', true));
+
+    reportPacket($unit, ['message' => 'Bought it sealed at a market stall.', 'contact_email' => 'buyer@example.com'])
+        ->assertRedirect($unit->url());
+
+    $report = ProductUnitReport::query()->sole();
+
+    expect($report->product_unit_id)->toBe($unit->id)
+        ->and($report->check->id)->toBe(ProductUnitCheck::query()->latest('id')->value('id'))
+        ->and($report->message)->toBe('Bought it sealed at a market stall.')
+        ->and($report->contact_email)->toBe('buyer@example.com');
+
+    Notification::assertSentTo($user, UnitReported::class, fn (UnitReported $notification) => $notification->report->is($report));
+
+    $this->get($unit->url())
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('reportSent', true)
+            ->where('checkResult.status', 'checked_elsewhere')
+            ->where('checkResult.reportable', false));
+});
+
+test('the report mail names the serial and the run, and keeps the buyer\'s words plain', function () {
+    $unit = aPacket();
+    $check = $unit->checks()->create(['device_hash' => str_repeat('a', 64)]);
+    $report = $unit->reports()->create(['product_unit_check_id' => $check->id, 'message' => '[click](https://evil.example)', 'contact_email' => 'buyer@example.com']);
+
+    $mail = (new UnitReported($report, $unit->load('product.organization', 'batch')))->toMail($unit->product->organization);
+    $lines = implode("\n", $mail->introLines);
+
+    expect($mail->subject)->toContain($unit->formattedSerial())
+        ->and($lines)->toContain($unit->batch->issued_for)
+        ->and($lines)->toContain('\\[click\\]\\(https://evil\\.example\\)')
+        ->and($lines)->toContain('buyer@example.com')
+        ->and($mail->actionUrl)->toContain('/label-batches/'.$unit->label_batch_id);
+});
+
+test('a report needs a check this browser just made that was checked elsewhere', function () {
+    Notification::fake();
+    $unit = aPacket();
+    [$buyer] = aBrowser();
+
+    reportPacket($unit)->assertSessionHasErrors('report');
+
+    checkPacket($unit, $buyer);
+    expect($unit->checks()->count())->toBe(1);
+
+    reportPacket($unit)->assertSessionHasErrors('report');
+
+    expect(ProductUnitReport::query()->count())->toBe(0);
+    Notification::assertNothingSent();
+});
+
+test('a check can be reported once, and only on its own product', function () {
+    Notification::fake();
+    $unit = ProductUnit::factory()->checkedBy(str_repeat('a', 64))->create(['label_batch_id' => aPacket()->label_batch_id]);
+    $unit->update(['product_id' => $unit->batch->product_id]);
+    $unit->refresh();
+    $other = Product::factory()->for($unit->product->organization)->create(['supplier_connection_id' => $unit->product->supplier_connection_id]);
+    [$buyer] = aBrowser();
+
+    checkPacket($unit, $buyer);
+
+    reportPacket($unit, on: $other)->assertSessionHasErrors('report');
+    reportPacket($unit)->assertRedirect($unit->url());
+    reportPacket($unit)->assertSessionHasErrors('report');
+
+    expect(ProductUnitReport::query()->count())->toBe(1);
+});
+
+test('a report\'s message and address are checked', function () {
+    $unit = ProductUnit::factory()->checkedBy(str_repeat('a', 64))->create(['label_batch_id' => aPacket()->label_batch_id]);
+    $unit->update(['product_id' => $unit->batch->product_id]);
+    [$buyer] = aBrowser();
+
+    checkPacket($unit->refresh(), $buyer);
+
+    reportPacket($unit, ['message' => str_repeat('x', 1001), 'contact_email' => 'not-an-address'])
+        ->assertSessionHasErrors(['message', 'contact_email']);
+
+    $this->get($unit->url())
+        ->assertInertia(fn (Assert $page) => $page->where('checkResult.reportable', true));
+
+    expect(ProductUnitReport::query()->count())->toBe(0);
 });

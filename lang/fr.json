@@ -1145,5 +1145,18 @@
     "1 seal|:count seals": "1 sceau|:count sceaux",
     "Between 1 and :max sheets.": "Entre 1 et :max feuilles.",
     "Swiss Product Seal": "Swiss Product Seal",
-    "The round seal on HERMA round 40 mm labels, :count to a sheet. Print at actual size.": "Le sceau rond sur étiquettes rondes HERMA de 40 mm, :count par feuille. Imprimer en taille réelle."
+    "The round seal on HERMA round 40 mm labels, :count to a sheet. Print at actual size.": "Le sceau rond sur étiquettes rondes HERMA de 40 mm, :count par feuille. Imprimer en taille réelle.",
+    "There is no check to report. Check the serial again first.": "Il n’y a aucune vérification à signaler. Vérifiez d’abord à nouveau le numéro de série.",
+    "A buyer reported serial :serial of :productName": "Un acheteur a signalé le numéro de série :serial de :productName",
+    "A buyer checked serial :serial of :productName and says the earlier checks it was shown were not theirs. The packet may have been sold used, or its label copied onto another box.": "Un acheteur a vérifié le numéro de série :serial de :productName et indique que les vérifications antérieures affichées ne venaient pas de lui. L’emballage a peut-être été vendu d’occasion, ou son étiquette copiée sur une autre boîte.",
+    "The label came off the run issued for :issuedFor.": "L’étiquette provient de la série émise pour :issuedFor.",
+    "What the buyer wrote:": "Ce que l’acheteur a écrit :",
+    "They can be reached at :email.": "Joignable à l’adresse :email.",
+    "See the run": "Voir la série",
+    "Reported by buyers": "Signalés par des acheteurs",
+    "Checks a buyer says were not theirs": "Vérifications qu’un acheteur dit ne pas avoir faites",
+    "Reported (:count)": "Signalés (:count)",
+    "Networks": "Réseaux",
+    "No buyer has reported a serial in this run.": "Aucun acheteur n’a signalé de numéro de série de cette série.",
+    "Reported by 1 buyer|Reported by :count buyers": "Signalé par 1 acheteur|Signalé par :count acheteurs"
 }

@@ -313,7 +313,13 @@ export type UnitCheckResult = {
     status: ProductUnitStatus;
     checkedAt: string | null;
     earlierChecks: number;
-    history: { at: string; thisDevice: boolean }[];
+    /**
+     * Each earlier check, newest first. `thisNetwork` is null for a check
+     * made before networks were kept.
+     */
+    history: { at: string; thisDevice: boolean; thisNetwork: boolean | null }[];
+    /** Whether the reader may report that the earlier checks were not theirs. */
+    reportable?: boolean;
 };
 
 /**
@@ -366,9 +372,21 @@ export type LabelUnitOverview = {
     serial: string;
     checks: number;
     devices: number;
+    networks: number;
+    reports: LabelUnitReport[];
     firstCheckedAt: string | null;
     lastCheckedAt: string | null;
     revoked: boolean;
+};
+
+/**
+ * A buyer saying a serial was checked before, and not by them.
+ */
+export type LabelUnitReport = {
+    id: number;
+    message: string | null;
+    contactEmail: string | null;
+    createdAt: string | null;
 };
 
 export type Product = {

@@ -47,6 +47,8 @@ type Props = {
     importer: PublicCompany;
     locale: string;
     checkUrl: string;
+    /** Where the reader reports a packet checked before by somebody else. */
+    reportUrl: string;
     /**
      * Whether the product's packets carry serials that can be checked.
      */
@@ -60,6 +62,10 @@ type Props = {
      * What the check the reader just made found.
      */
     checkResult: UnitCheckResult | null;
+    /**
+     * Whether the reader just reported the packet they checked.
+     */
+    reportSent: boolean;
 };
 
 /**
@@ -108,6 +114,8 @@ export default function PublicProduct({
     turnstileSiteKey,
     serial,
     checkResult,
+    reportUrl,
+    reportSent,
 }: Props) {
     const { locale, setLocale, t } = usePublicLocale(initialLocale);
     const [preview, setPreview] = useState<PublicPreview | null>(null);
@@ -209,6 +217,8 @@ export default function PublicProduct({
                                 serial={serial}
                                 result={checkResult}
                                 checkUrl={checkUrl}
+                                reportUrl={reportUrl}
+                                reportSent={reportSent}
                                 turnstileSiteKey={turnstileSiteKey}
                                 locale={locale}
                                 t={t}

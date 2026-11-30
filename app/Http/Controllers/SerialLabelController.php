@@ -6,6 +6,7 @@ use App\Models\LabelBatch;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductUnit;
+use App\Models\ProductUnitReport;
 use App\Support\QrCode;
 use App\Support\StickerCopy;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -80,7 +81,8 @@ class SerialLabelController extends Controller
      * Show how a run's labels are being checked.
      *
      * Every packet in the run with how often it was checked and from how
-     * many devices, most-checked first. A buyer checks a new box once or
+     * many devices and networks, and what buyers reported about it,
+     * most-checked first. A buyer checks a new box once or
      * twice; a serial checked far more often than that is a label that was
      * copied or handed round, and the run it came off says where it went.
      */
@@ -95,7 +97,10 @@ class SerialLabelController extends Controller
             ->withCount([
                 'checks',
                 'checks as devices_count' => fn ($query) => $query->select(DB::raw('count(distinct device_hash)')),
+                'checks as networks_count' => fn ($query) => $query->select(DB::raw('count(distinct network_hash)')),
+                'reports',
             ])
+            ->with('reports')
             ->withMax('checks', 'created_at')
             ->get()
             ->sortBy([['checks_count', 'desc'], ['id', 'asc']])
@@ -118,6 +123,7 @@ class SerialLabelController extends Controller
                 'checked' => $units->where('checks_count', '>', 0)->count(),
                 'checks' => $checks,
                 'unusual' => $units->where('checks_count', '>=', $threshold)->count(),
+                'reported' => $units->where('reports_count', '>', 0)->count(),
             ],
             'unusualThreshold' => $threshold,
             'units' => $units->map(fn (ProductUnit $unit) => [
@@ -125,6 +131,13 @@ class SerialLabelController extends Controller
                 'serial' => $unit->formattedSerial(),
                 'checks' => (int) $unit->getAttribute('checks_count'),
                 'devices' => (int) $unit->getAttribute('devices_count'),
+                'networks' => (int) $unit->getAttribute('networks_count'),
+                'reports' => $unit->reports->map(fn (ProductUnitReport $report) => [
+                    'id' => $report->id,
+                    'message' => $report->message,
+                    'contactEmail' => $report->contact_email,
+                    'createdAt' => $report->created_at?->toIso8601String(),
+                ])->all(),
                 'firstCheckedAt' => $unit->first_checked_at?->toIso8601String(),
                 'lastCheckedAt' => $unit->getAttribute('checks_max_created_at') === null
                     ? null

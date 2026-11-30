@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\DB;
  * @property-read Product $product
  * @property-read LabelBatch $batch
  * @property-read Collection<int, ProductUnitCheck> $checks
+ * @property-read Collection<int, ProductUnitReport> $reports
  */
 #[Fillable(['serial', 'first_checked_at', 'revoked_at'])]
 class ProductUnit extends Model
@@ -79,6 +80,16 @@ class ProductUnit extends Model
     }
 
     /**
+     * Get every report a buyer made about the serial, oldest first.
+     *
+     * @return HasMany<ProductUnitReport, $this>
+     */
+    public function reports(): HasMany
+    {
+        return $this->hasMany(ProductUnitReport::class)->orderBy('id');
+    }
+
+    /**
      * Get the serial the way it is printed.
      */
     public function formattedSerial(): string
@@ -113,22 +124,28 @@ class ProductUnit extends Model
      * hands. Done under a lock on the packet, so two people checking the
      * same serial at the same moment cannot both be told they were first.
      *
+     * Each earlier check also says whether it came from the reader's
+     * network. That is only a hint beside the device -- mobile data and a
+     * VPN change the network, a shared home connection does not -- so it
+     * never changes the answer, and a check from before networks were kept
+     * says nothing about it (null).
+     *
      * A withdrawn code is not checked at all: the answer is that it was
      * withdrawn, and there is nothing a history would add to that.
      *
-     * @return array{status: ProductUnitStatus, checkedAt: string|null, earlierChecks: int, history: array<int, array{at: string, thisDevice: bool}>}
+     * @return array{status: ProductUnitStatus, checkId: int|null, checkedAt: string|null, earlierChecks: int, history: array<int, array{at: string, thisDevice: bool, thisNetwork: bool|null}>}
      */
-    public function check(string $deviceHash): array
+    public function check(string $deviceHash, ?string $networkHash = null): array
     {
         if ($this->revoked_at !== null) {
-            return ['status' => ProductUnitStatus::Revoked, 'checkedAt' => null, 'earlierChecks' => 0, 'history' => []];
+            return ['status' => ProductUnitStatus::Revoked, 'checkId' => null, 'checkedAt' => null, 'earlierChecks' => 0, 'history' => []];
         }
 
-        return DB::transaction(function () use ($deviceHash) {
+        return DB::transaction(function () use ($deviceHash, $networkHash) {
             self::query()->whereKey($this->id)->lockForUpdate()->first();
 
             $earlier = $this->checks()->reorder('id', 'desc')->get();
-            $check = $this->checks()->create(['device_hash' => $deviceHash]);
+            $check = $this->checks()->create(['device_hash' => $deviceHash, 'network_hash' => $networkHash]);
 
             self::query()->whereKey($this->id)->whereNull('first_checked_at')->update(['first_checked_at' => $check->created_at]);
 
@@ -140,6 +157,7 @@ class ProductUnit extends Model
 
             return [
                 'status' => $status,
+                'checkId' => $check->id,
                 'checkedAt' => $check->created_at?->toIso8601String(),
                 'earlierChecks' => $earlier->count(),
                 'history' => $earlier
@@ -147,6 +165,9 @@ class ProductUnit extends Model
                     ->map(fn (ProductUnitCheck $past) => [
                         'at' => (string) $past->created_at?->toIso8601String(),
                         'thisDevice' => hash_equals($past->device_hash, $deviceHash),
+                        'thisNetwork' => $past->network_hash === null || $networkHash === null
+                            ? null
+                            : hash_equals($past->network_hash, $networkHash),
                     ])
                     ->values()
                     ->all(),
