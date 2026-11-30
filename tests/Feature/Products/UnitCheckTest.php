@@ -452,7 +452,38 @@ test('each earlier check says whether it came from this device and this network'
             ->where('checkResult.history.2.thisDevice', false)
             ->where('checkResult.history.2.thisNetwork', true)
             ->where('checkResult.history.3.thisDevice', true)
-            ->where('checkResult.history.3.thisNetwork', false));
+            ->where('checkResult.history.3.thisNetwork', false)
+            /** The partner's phone is the one other device; the two networks that are not the reader's are numbered by first appearance. */
+            ->where('checkResult.history.0.device', null)
+            ->where('checkResult.history.0.network', null)
+            ->where('checkResult.history.1.device', 1)
+            ->where('checkResult.history.1.network', 2)
+            ->where('checkResult.history.2.device', 1)
+            ->where('checkResult.history.2.network', null)
+            ->where('checkResult.history.3.device', null)
+            ->where('checkResult.history.3.network', 1));
+});
+
+test('other devices are numbered in the order they first checked, so one stranger reads apart from many', function () {
+    $unit = aPacket();
+    [$first] = aBrowser();
+    [$second] = aBrowser();
+    [$reader] = aBrowser();
+
+    checkPacket($unit, $first, ip: '198.51.100.1');
+    checkPacket($unit, $second, ip: '192.0.2.1');
+    checkPacket($unit, $first, ip: '198.51.100.2');
+
+    checkPacket($unit, $reader, ip: '203.0.113.1');
+
+    $this->get($unit->url())
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('checkResult.history.0.device', 1)
+            ->where('checkResult.history.0.network', 1)
+            ->where('checkResult.history.1.device', 2)
+            ->where('checkResult.history.1.network', 2)
+            ->where('checkResult.history.2.device', 1)
+            ->where('checkResult.history.2.network', 1));
 });
 
 test('a check from before networks were kept says nothing about its network', function () {

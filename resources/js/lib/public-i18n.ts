@@ -74,8 +74,10 @@ const en = {
     historyCountOne: '1 earlier check',
     historyMore: 'and {count} more',
     thisDevice: 'This device',
+    deviceNumber: 'Device {number}',
     otherDevice: 'Another device',
     sameNetwork: 'Same network',
+    networkNumber: 'Network {number}',
     otherNetwork: 'Other network',
     networkHint:
         'The network changes with mobile data, Wi-Fi or a VPN, so the device is the stronger sign. The same network but another device can be someone in the same household.',
@@ -198,8 +200,10 @@ const de: Dictionary = {
     historyCountOne: '1 frühere Prüfung',
     historyMore: 'und {count} weitere',
     thisDevice: 'Dieses Gerät',
+    deviceNumber: 'Gerät {number}',
     otherDevice: 'Anderes Gerät',
     sameNetwork: 'Gleiches Netzwerk',
+    networkNumber: 'Netzwerk {number}',
     otherNetwork: 'Anderes Netzwerk',
     networkHint:
         'Das Netzwerk wechselt mit mobilen Daten, WLAN oder VPN, das Gerät ist daher der stärkere Hinweis. Gleiches Netzwerk, aber anderes Gerät kann jemand aus demselben Haushalt sein.',
@@ -320,8 +324,10 @@ const fr: Dictionary = {
     historyCountOne: '1 vérification précédente',
     historyMore: 'et {count} de plus',
     thisDevice: 'Cet appareil',
+    deviceNumber: 'Appareil {number}',
     otherDevice: 'Un autre appareil',
     sameNetwork: 'Même réseau',
+    networkNumber: 'Réseau {number}',
     otherNetwork: 'Autre réseau',
     networkHint:
         'Le réseau change avec les données mobiles, le Wi-Fi ou un VPN : l’appareil est donc l’indice le plus fiable. Même réseau mais autre appareil peut être une personne du même foyer.',
@@ -442,8 +448,10 @@ const it: Dictionary = {
     historyCountOne: '1 verifica precedente',
     historyMore: 'e altre {count}',
     thisDevice: 'Questo dispositivo',
+    deviceNumber: 'Dispositivo {number}',
     otherDevice: 'Un altro dispositivo',
     sameNetwork: 'Stessa rete',
+    networkNumber: 'Rete {number}',
     otherNetwork: 'Altra rete',
     networkHint:
         'La rete cambia con i dati mobili, il Wi-Fi o una VPN, quindi il dispositivo è l’indizio più affidabile. Stessa rete ma altro dispositivo può essere qualcuno della stessa famiglia.',

@@ -82,7 +82,7 @@ test('a buyer checking a code someone else checked sees the warning and the hist
         ->click('@check-submit')
         ->assertSee('Checked before')
         ->assertSee('1 earlier check')
-        ->assertSee('Another device')
+        ->assertSee('Device 1')
         ->assertPresent('@check-history-entry')
         ->assertSeeIn('@check-history-entry', ', GMT')
         ->assertNoJavaScriptErrors();
@@ -100,7 +100,9 @@ test('a buyer sees which earlier checks shared their network, and reports a chec
         ->click('@check-submit')
         ->assertSee('Checked before')
         ->assertSee('Same network')
-        ->assertSee('Other network')
+        ->assertSee('Network 1')
+        ->assertSee('Device 1')
+        ->assertSee('Device 2')
         ->assertPresent('@check-network-hint')
         ->click('@report-open')
         ->fill('@report-message', 'Bought it sealed yesterday')
@@ -115,6 +117,28 @@ test('a buyer sees which earlier checks shared their network, and reports a chec
     expect(ProductUnitReport::query()->sole())
         ->message->toBe('Bought it sealed yesterday')
         ->contact_email->toBe('buyer@example.com');
+});
+
+test('an answer kept from before devices were numbered still names the other device in words', function () {
+    $unit = aPacketToScan();
+
+    /** What check() stored in the session before the numbers existed. */
+    $this->withSession(['unit_check_result' => [
+        'product' => $unit->product->uuid,
+        'serial' => $unit->formattedSerial(),
+        'status' => 'checked_elsewhere',
+        'checkedAt' => now()->toIso8601String(),
+        'earlierChecks' => 1,
+        'history' => [['at' => now()->subDay()->toIso8601String(), 'thisDevice' => false, 'thisNetwork' => false]],
+        'reportable' => false,
+    ]]);
+
+    visit($unit->url())
+        ->assertSee('Checked before')
+        ->assertSeeIn('@check-history-device', 'Another device')
+        ->assertSeeIn('@check-history-network', 'Other network')
+        ->assertDontSee('Device ?')
+        ->assertNoJavaScriptErrors();
 });
 
 test('the public page switches language, and the server answers in that language too', function (string $locale, string $title, string $refusal) {

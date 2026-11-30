@@ -314,10 +314,18 @@ export type UnitCheckResult = {
     checkedAt: string | null;
     earlierChecks: number;
     /**
-     * Each earlier check, newest first. `thisNetwork` is null for a check
-     * made before networks were kept.
+     * Each earlier check, newest first. Other devices and networks carry
+     * the number they were given in the order they first checked, the
+     * reader's own carry none. `thisNetwork` and `network` are null for a
+     * check made before networks were kept.
      */
-    history: { at: string; thisDevice: boolean; thisNetwork: boolean | null }[];
+    history: {
+        at: string;
+        thisDevice: boolean;
+        device: number | null;
+        thisNetwork: boolean | null;
+        network: number | null;
+    }[];
     /** Whether the reader may report that the earlier checks were not theirs. */
     reportable?: boolean;
 };
