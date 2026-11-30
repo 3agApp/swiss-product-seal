@@ -1,5 +1,5 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { ArrowLeft, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, Flag, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import PrintPdfButton from '@/components/print-pdf-button';
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,7 @@ import { formatLocale, t, tc } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { edit } from '@/routes/products';
 import { pdf } from '@/routes/products/label-batches';
-import type { LabelUnitOverview } from '@/types';
+import type { LabelUnitOverview, LabelUnitReport } from '@/types';
 
 type Props = {
     product: { id: number; name: string };
@@ -28,12 +28,17 @@ type Props = {
         createdBy: string | null;
         revokedAt: string | null;
     };
-    summary: { checked: number; checks: number; unusual: number };
+    summary: {
+        checked: number;
+        checks: number;
+        unusual: number;
+        reported: number;
+    };
     unusualThreshold: number;
     units: LabelUnitOverview[];
 };
 
-type Filter = 'all' | 'checked' | 'unusual';
+type Filter = 'all' | 'checked' | 'unusual' | 'reported';
 
 function onDay(timestamp: string | null, withTime = false): string {
     return timestamp
@@ -64,15 +69,21 @@ export default function LabelBatchOverview({
     const { currentOrganization } = usePage().props;
     const organizationSlug = currentOrganization?.slug ?? '';
     const [filter, setFilter] = useState<Filter>(
-        summary.unusual > 0 ? 'unusual' : 'all',
+        summary.reported > 0
+            ? 'reported'
+            : summary.unusual > 0
+              ? 'unusual'
+              : 'all',
     );
 
     const shown = units.filter((unit) =>
-        filter === 'unusual'
-            ? unit.checks >= unusualThreshold
-            : filter === 'checked'
-              ? unit.checks > 0
-              : true,
+        filter === 'reported'
+            ? unit.reports.length > 0
+            : filter === 'unusual'
+              ? unit.checks >= unusualThreshold
+              : filter === 'checked'
+                ? unit.checks > 0
+                : true,
     );
 
     return (
@@ -137,7 +148,7 @@ export default function LabelBatchOverview({
                     )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
                     <Stat label={t('Labels')} value={batch.quantity} />
                     <Stat
                         label={t('Checked at least once')}
@@ -159,6 +170,13 @@ export default function LabelBatchOverview({
                         })}
                         alarming={summary.unusual > 0}
                         testId="label-batch-unusual-count"
+                    />
+                    <Stat
+                        label={t('Reported by buyers')}
+                        value={summary.reported}
+                        hint={t('Checks a buyer says were not theirs')}
+                        alarming={summary.reported > 0}
+                        testId="label-batch-reported-count"
                     />
                 </div>
 
@@ -208,6 +226,12 @@ export default function LabelBatchOverview({
                                             count: summary.unusual,
                                         }),
                                     ],
+                                    [
+                                        'reported',
+                                        t('Reported (:count)', {
+                                            count: summary.reported,
+                                        }),
+                                    ],
                                 ] as [Filter, string][]
                             ).map(([value, label]) => (
                                 <button
@@ -243,6 +267,9 @@ export default function LabelBatchOverview({
                                     <TableHead className="text-right">
                                         {t('Devices')}
                                     </TableHead>
+                                    <TableHead className="text-right">
+                                        {t('Networks')}
+                                    </TableHead>
                                     <TableHead>{t('First checked')}</TableHead>
                                     <TableHead className="pr-4">
                                         {t('Last checked')}
@@ -253,14 +280,16 @@ export default function LabelBatchOverview({
                                 {shown.map((unit) => {
                                     const unusual =
                                         unit.checks >= unusualThreshold;
+                                    const reported = unit.reports.length > 0;
 
                                     return (
                                         <TableRow
                                             key={unit.id}
                                             data-test="label-unit-row"
                                             data-unusual={unusual}
+                                            data-reported={reported}
                                             className={cn(
-                                                unusual &&
+                                                (unusual || reported) &&
                                                     'bg-red-50/60 dark:bg-red-500/5',
                                             )}
                                         >
@@ -281,6 +310,11 @@ export default function LabelBatchOverview({
                                                         )}
                                                     />
                                                 ) : null}
+                                                {reported ? (
+                                                    <UnitReports
+                                                        reports={unit.reports}
+                                                    />
+                                                ) : null}
                                             </TableCell>
                                             <TableCell
                                                 className={cn(
@@ -293,6 +327,9 @@ export default function LabelBatchOverview({
                                             </TableCell>
                                             <TableCell className="text-right tabular-nums">
                                                 {unit.devices}
+                                            </TableCell>
+                                            <TableCell className="text-right tabular-nums">
+                                                {unit.networks}
                                             </TableCell>
                                             <TableCell className="text-muted-foreground text-xs">
                                                 {onDay(
@@ -316,18 +353,67 @@ export default function LabelBatchOverview({
                             className="text-muted-foreground p-6 text-center text-sm"
                             data-test="label-units-empty"
                         >
-                            {filter === 'unusual'
+                            {filter === 'reported'
                                 ? t(
-                                      'No serial in this run has been checked unusually often.',
+                                      'No buyer has reported a serial in this run.',
                                   )
-                                : t(
-                                      'No serial in this run has been checked yet.',
-                                  )}
+                                : filter === 'unusual'
+                                  ? t(
+                                        'No serial in this run has been checked unusually often.',
+                                    )
+                                  : t(
+                                        'No serial in this run has been checked yet.',
+                                    )}
                         </p>
                     )}
                 </section>
             </div>
         </>
+    );
+}
+
+/**
+ * What buyers said about one serial: that it had been checked before, and
+ * not by them. What they wrote and how to reach them, if they said.
+ */
+function UnitReports({ reports }: { reports: LabelUnitReport[] }) {
+    return (
+        <div
+            className="mt-2 space-y-1.5 font-sans"
+            data-test="label-unit-reports"
+        >
+            <p className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-medium text-red-800 dark:bg-red-500/20 dark:text-red-200">
+                <Flag className="h-3 w-3" aria-hidden />
+                {tc(
+                    'Reported by 1 buyer|Reported by :count buyers',
+                    reports.length,
+                )}
+            </p>
+            {reports.map((report) => (
+                <div
+                    key={report.id}
+                    className="text-muted-foreground max-w-md text-xs whitespace-normal"
+                    data-test="label-unit-report"
+                >
+                    <span className="tabular-nums">
+                        {onDay(report.createdAt, true)}
+                    </span>
+                    {report.message ? (
+                        <p className="text-foreground mt-0.5 break-words whitespace-pre-line">
+                            {report.message}
+                        </p>
+                    ) : null}
+                    {report.contactEmail ? (
+                        <a
+                            href={`mailto:${report.contactEmail}`}
+                            className="mt-0.5 inline-block underline"
+                        >
+                            {report.contactEmail}
+                        </a>
+                    ) : null}
+                </div>
+            ))}
+        </div>
     );
 }
 

@@ -75,6 +75,22 @@ const en = {
     historyMore: 'and {count} more',
     thisDevice: 'This device',
     otherDevice: 'Another device',
+    sameNetwork: 'Same network',
+    otherNetwork: 'Other network',
+    networkHint:
+        'The network changes with mobile data, Wi-Fi or a VPN, so the device is the stronger sign. The same network but another device can be someone in the same household.',
+    reportPrompt: 'Did not check this code before?',
+    reportOpen: 'Report it',
+    reportIntro:
+        'Tell the company that places this product on the market. They can see which delivery this label came from.',
+    reportMessage: 'What happened? (optional)',
+    reportMessagePlaceholder: 'For example, where and when you bought it',
+    reportEmail: 'Your email (optional)',
+    reportEmailHint: 'Only if you would like the company to contact you.',
+    reportSubmit: 'Send report',
+    reportCancel: 'Cancel',
+    reportSent:
+        'Thank you. Your report was sent to the company that places this product on the market.',
 
     safetyTitle: 'Safety information',
     age_grading: 'Age recommendation',
@@ -183,6 +199,22 @@ const de: Dictionary = {
     historyMore: 'und {count} weitere',
     thisDevice: 'Dieses Gerät',
     otherDevice: 'Anderes Gerät',
+    sameNetwork: 'Gleiches Netzwerk',
+    otherNetwork: 'Anderes Netzwerk',
+    networkHint:
+        'Das Netzwerk wechselt mit mobilen Daten, WLAN oder VPN, das Gerät ist daher der stärkere Hinweis. Gleiches Netzwerk, aber anderes Gerät kann jemand aus demselben Haushalt sein.',
+    reportPrompt: 'Sie haben diesen Code noch nie geprüft?',
+    reportOpen: 'Melden',
+    reportIntro:
+        'Informieren Sie das Unternehmen, das dieses Produkt in Verkehr bringt. Es sieht, aus welcher Lieferung dieses Etikett stammt.',
+    reportMessage: 'Was ist passiert? (optional)',
+    reportMessagePlaceholder: 'Zum Beispiel, wo und wann Sie es gekauft haben',
+    reportEmail: 'Ihre E-Mail (optional)',
+    reportEmailHint: 'Nur wenn das Unternehmen Sie kontaktieren soll.',
+    reportSubmit: 'Meldung senden',
+    reportCancel: 'Abbrechen',
+    reportSent:
+        'Danke. Ihre Meldung wurde an das Unternehmen gesendet, das dieses Produkt in Verkehr bringt.',
 
     safetyTitle: 'Sicherheitsinformationen',
     age_grading: 'Altersempfehlung',
@@ -289,6 +321,23 @@ const fr: Dictionary = {
     historyMore: 'et {count} de plus',
     thisDevice: 'Cet appareil',
     otherDevice: 'Un autre appareil',
+    sameNetwork: 'Même réseau',
+    otherNetwork: 'Autre réseau',
+    networkHint:
+        'Le réseau change avec les données mobiles, le Wi-Fi ou un VPN : l’appareil est donc l’indice le plus fiable. Même réseau mais autre appareil peut être une personne du même foyer.',
+    reportPrompt: 'Vous n’avez jamais vérifié ce code ?',
+    reportOpen: 'Le signaler',
+    reportIntro:
+        'Prévenez l’entreprise qui met ce produit sur le marché. Elle peut voir de quelle livraison provient cette étiquette.',
+    reportMessage: 'Que s’est-il passé ? (facultatif)',
+    reportMessagePlaceholder: 'Par exemple, où et quand vous l’avez acheté',
+    reportEmail: 'Votre e-mail (facultatif)',
+    reportEmailHint:
+        'Seulement si vous souhaitez que l’entreprise vous contacte.',
+    reportSubmit: 'Envoyer le signalement',
+    reportCancel: 'Annuler',
+    reportSent:
+        'Merci. Votre signalement a été envoyé à l’entreprise qui met ce produit sur le marché.',
 
     safetyTitle: 'Informations de sécurité',
     age_grading: 'Âge recommandé',
@@ -394,6 +443,22 @@ const it: Dictionary = {
     historyMore: 'e altre {count}',
     thisDevice: 'Questo dispositivo',
     otherDevice: 'Un altro dispositivo',
+    sameNetwork: 'Stessa rete',
+    otherNetwork: 'Altra rete',
+    networkHint:
+        'La rete cambia con i dati mobili, il Wi-Fi o una VPN, quindi il dispositivo è l’indizio più affidabile. Stessa rete ma altro dispositivo può essere qualcuno della stessa famiglia.',
+    reportPrompt: 'Non hai mai verificato questo codice?',
+    reportOpen: 'Segnalalo',
+    reportIntro:
+        'Avvisa l’azienda che immette questo prodotto sul mercato. Può vedere da quale consegna proviene questa etichetta.',
+    reportMessage: 'Cosa è successo? (facoltativo)',
+    reportMessagePlaceholder: 'Ad esempio, dove e quando l’hai acquistato',
+    reportEmail: 'La tua e-mail (facoltativa)',
+    reportEmailHint: 'Solo se desideri che l’azienda ti contatti.',
+    reportSubmit: 'Invia segnalazione',
+    reportCancel: 'Annulla',
+    reportSent:
+        'Grazie. La tua segnalazione è stata inviata all’azienda che immette questo prodotto sul mercato.',
 
     safetyTitle: 'Informazioni di sicurezza',
     age_grading: 'Età consigliata',

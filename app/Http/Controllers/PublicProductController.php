@@ -4,19 +4,26 @@ namespace App\Http\Controllers;
 
 use App\Data\ProductSeal;
 use App\Enums\DocumentPreviewKind;
+use App\Enums\OrganizationPermission;
 use App\Enums\ProductDocumentType;
 use App\Enums\ProductUnitStatus;
 use App\Models\Product;
 use App\Models\ProductDocument;
 use App\Models\ProductUnit;
+use App\Models\ProductUnitCheck;
+use App\Models\User;
+use App\Notifications\Products\UnitReported;
 use App\Support\PublicImage;
 use App\Support\Turnstile;
 use App\Support\UnitDevice;
+use App\Support\UnitNetwork;
 use App\Support\UnitSerial;
 use App\Support\Watermark;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -43,6 +50,19 @@ class PublicProductController extends Controller
     protected const string RESULT_KEY = 'unit_check_result';
 
     /**
+     * The session key the check a buyer may report is kept under.
+     *
+     * Kept in the session rather than sent back by the page, so only the
+     * browser that made a check can report it, and only that check.
+     */
+    protected const string REPORTABLE_KEY = 'unit_report_check';
+
+    /**
+     * The session key that says a report was just sent.
+     */
+    protected const string REPORT_SENT_KEY = 'unit_report_sent';
+
+    /**
      * Show the product's public page.
      */
     public function show(Request $request, Product $product): Response
@@ -51,6 +71,7 @@ class PublicProductController extends Controller
             ...$this->toPageArray($product),
             'serial' => null,
             'checkResult' => $this->pullResult($request, $product),
+            'reportSent' => $this->reportSent($request, $product),
         ]);
     }
 
@@ -69,6 +90,7 @@ class PublicProductController extends Controller
             ...$this->toPageArray($product),
             'serial' => $normalized === null ? $serial : UnitSerial::format($normalized),
             'checkResult' => $this->pullResult($request, $product),
+            'reportSent' => $this->reportSent($request, $product),
         ]);
     }
 
@@ -111,21 +133,146 @@ class PublicProductController extends Controller
                 'checkedAt' => null,
                 'earlierChecks' => 0,
                 'history' => [],
+                'reportable' => false,
             ]);
+            $request->session()->forget(self::REPORTABLE_KEY);
 
             return back();
         }
 
-        $result = $unit->check(UnitDevice::hash($request));
+        $device = UnitDevice::hash($request);
+        $result = $unit->check($device, UnitNetwork::hash($request));
+        $reportable = $result['status'] === ProductUnitStatus::CheckedElsewhere
+            && $result['checkId'] !== null
+            && ! $unit->reportedFrom($device);
 
-        $request->session()->flash(self::RESULT_KEY, [
+        $checkId = $result['checkId'];
+        unset($result['checkId']);
+
+        $answer = [
             'product' => $product->uuid,
             'serial' => $unit->formattedSerial(),
             ...$result,
             'status' => $result['status']->value,
-        ]);
+            'reportable' => $reportable,
+        ];
+
+        $request->session()->flash(self::RESULT_KEY, $answer);
+
+        /**
+         * The answer is kept beside the check, so the page a report goes
+         * back to can show it again: a flashed answer lasts one page.
+         */
+        if ($reportable) {
+            $request->session()->put(self::REPORTABLE_KEY, [
+                'product' => $product->uuid,
+                'unit' => $unit->id,
+                'check' => $checkId,
+                'result' => $answer,
+            ]);
+        } else {
+            $request->session()->forget(self::REPORTABLE_KEY);
+        }
 
         return redirect()->to($unit->setRelation('product', $product)->url());
+    }
+
+    /**
+     * Report that the packet just checked was checked before, and not by
+     * the reader.
+     *
+     * Only the check this browser just made can be reported, and only once:
+     * which check that is comes out of the session, not the form. The
+     * check behind it already passed Turnstile, so the report does not
+     * ask again. The distributor's people who look after the product hear
+     * about it by mail, and it shows on the run's page.
+     */
+    public function report(Request $request, Product $product): RedirectResponse
+    {
+        $reportable = $request->session()->get(self::REPORTABLE_KEY);
+
+        /**
+         * Show the check's answer again on the page the reader goes back
+         * to, so it is still in front of them beside the form.
+         */
+        if (is_array($reportable) && ($reportable['product'] ?? null) === $product->uuid && is_array($reportable['result'] ?? null)) {
+            $request->session()->flash(self::RESULT_KEY, $reportable['result']);
+        }
+
+        $validated = $request->validate([
+            'message' => ['nullable', 'string', 'max:1000'],
+            /**
+             * Strict, and with nothing that could make a link: the address
+             * goes into a mail the distributor reads, and the plain RFC
+             * rule lets a quoted part like "[click](https://...)" through.
+             */
+            'contact_email' => ['nullable', 'string', 'email:strict', 'not_regex:/[\[\]()<>"\\\\]/', 'max:255'],
+        ]);
+
+        $check = is_array($reportable) && ($reportable['product'] ?? null) === $product->uuid
+            ? ProductUnitCheck::query()
+                ->whereKey($reportable['check'] ?? null)
+                ->where('product_unit_id', $reportable['unit'] ?? null)
+                ->whereHas('unit', fn ($query) => $query->where('product_id', $product->id))
+                ->with('unit.batch')
+                ->first()
+            : null;
+
+        $nothingToReport = ValidationException::withMessages([
+            'report' => __('There is no check to report. Check the serial again first.'),
+        ]);
+
+        if ($check === null || $check->report()->exists() || $check->unit->reportedFrom($check->device_hash)) {
+            throw $nothingToReport;
+        }
+
+        /**
+         * Reported a little earlier, the distributor has already heard: the
+         * new report is kept and shown on the run's page, without another mail.
+         */
+        $recentlyReported = $check->unit->reports()->where('created_at', '>=', now()->subDay())->exists();
+
+        /**
+         * The unique index settles two sends of the same form racing each
+         * other: the one that loses is told what a repeat is told.
+         */
+        try {
+            $report = $check->unit->reports()->create([
+                'product_unit_check_id' => $check->id,
+                'message' => $validated['message'] ?? null,
+                'contact_email' => $validated['contact_email'] ?? null,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            throw $nothingToReport;
+        }
+
+        $request->session()->forget(self::REPORTABLE_KEY);
+        $request->session()->flash(self::REPORT_SENT_KEY, $product->uuid);
+
+        $result = $request->session()->get(self::RESULT_KEY);
+
+        if (is_array($result)) {
+            $request->session()->flash(self::RESULT_KEY, [...$result, 'reportable' => false]);
+        }
+
+        if (! $recentlyReported) {
+            $distributor = $product->organization;
+            $recipients = $distributor->members()
+                ->get()
+                ->filter(fn (User $member): bool => $member->hasOrganizationPermission($distributor, OrganizationPermission::UpdateProduct));
+
+            Notification::send($recipients, new UnitReported($report, $check->unit->setRelation('product', $product)));
+        }
+
+        return redirect()->to($check->unit->url());
+    }
+
+    /**
+     * Whether a report about this product was just sent from this browser.
+     */
+    protected function reportSent(Request $request, Product $product): bool
+    {
+        return $request->session()->get(self::REPORT_SENT_KEY) === $product->uuid;
     }
 
     /**
@@ -234,7 +381,7 @@ class PublicProductController extends Controller
     /**
      * Get what the public page shows about the product itself.
      *
-     * @return array{product: array{uuid: string, name: string, brand: string|null, brandLogoUrl: string|null, ean: string|null, internal_article_number: string|null}, safety: array<string, string|null>, warningImages: array<array{id: int, url: string, name: string}>, seal: ProductSeal, images: array<array{id: int, url: string, name: string}>, documents: array<array{id: int, type: string, title: string|null, kind: string, size: int, url: string}>, importer: array<string, string|null>, locale: string, checkUrl: string, checkable: bool, turnstileSiteKey: string|null}
+     * @return array{product: array{uuid: string, name: string, brand: string|null, brandLogoUrl: string|null, ean: string|null, internal_article_number: string|null}, safety: array<string, string|null>, warningImages: array<array{id: int, url: string, name: string}>, seal: ProductSeal, images: array<array{id: int, url: string, name: string}>, documents: array<array{id: int, type: string, title: string|null, kind: string, size: int, url: string}>, importer: array<string, string|null>, locale: string, checkUrl: string, reportUrl: string, checkable: bool, turnstileSiteKey: string|null}
      */
     protected function toPageArray(Product $product): array
     {
@@ -284,6 +431,7 @@ class PublicProductController extends Controller
             'importer' => $product->organization->toPublicProfile(),
             'locale' => App::getLocale(),
             'checkUrl' => route('products.public.check', ['product' => $product->uuid]),
+            'reportUrl' => route('products.public.report', ['product' => $product->uuid]),
             /**
              * Whether the product's packets carry serials at all, so the
              * page only offers to check one when there is one to check.

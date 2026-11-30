@@ -283,6 +283,32 @@ test('the overview lists every serial most-checked first and flags the unusual o
             ->where('units.2.lastCheckedAt', null));
 });
 
+test('the overview shows what buyers reported, and from how many networks a serial was checked', function () {
+    [$user, $organization, , , $product] = tradeWithSerialisedProduct();
+
+    $batch = LabelBatch::issue($product, 2, 'Spielwaren Muster AG', null, $user, $organization);
+    [$reported, $quiet] = $batch->units()->get()->all();
+
+    $reported->check(str_repeat('a', 64), str_repeat('1', 64));
+    $reported->check(str_repeat('b', 64), str_repeat('2', 64));
+    $last = $reported->check(str_repeat('c', 64), str_repeat('2', 64));
+    $reported->reports()->create(['product_unit_check_id' => $last['checkId'], 'message' => 'Never opened before', 'contact_email' => 'buyer@example.com']);
+    $quiet->check(str_repeat('a', 64));
+
+    $this
+        ->actingAs($user)
+        ->get(route('products.label-batches.show', ['current_organization' => $organization->slug, 'product' => $product->id, 'label_batch' => $batch->id]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('summary.reported', 1)
+            ->where('units.0.serial', $reported->formattedSerial())
+            ->where('units.0.devices', 3)
+            ->where('units.0.networks', 2)
+            ->has('units.0.reports', 1)
+            ->where('units.0.reports.0.message', 'Never opened before')
+            ->where('units.0.reports.0.contactEmail', 'buyer@example.com')
+            ->has('units.1.reports', 0));
+});
+
 test('the product page sums up each run\'s checks and unusual serials', function () {
     [$user, $organization, , , $product] = tradeWithSerialisedProduct();
 

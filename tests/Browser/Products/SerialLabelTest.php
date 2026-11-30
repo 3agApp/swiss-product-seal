@@ -3,8 +3,10 @@
 use App\Models\LabelBatch;
 use App\Models\Product;
 use App\Models\ProductUnit;
+use App\Models\ProductUnitReport;
 use App\Support\Turnstile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 
 /**
  * The widget is Cloudflare's own, drawn with its always-passing test key;
@@ -84,6 +86,35 @@ test('a buyer checking a code someone else checked sees the warning and the hist
         ->assertPresent('@check-history-entry')
         ->assertSeeIn('@check-history-entry', ', GMT')
         ->assertNoJavaScriptErrors();
+});
+
+test('a buyer sees which earlier checks shared their network, and reports a check that was not theirs', function () {
+    Notification::fake();
+    $unit = aPacketToScan();
+    /** The browser test reaches the app from 127.0.0.1: the first check shares its network, the second does not. */
+    $unit->check(str_repeat('a', 64), hash_hmac('sha256', 'unit-network|127.0.0.0/24', (string) config('app.key')));
+    $unit->check(str_repeat('b', 64), str_repeat('f', 64));
+    siteverifyAnswers(true);
+
+    visit($unit->url())
+        ->click('@check-submit')
+        ->assertSee('Checked before')
+        ->assertSee('Same network')
+        ->assertSee('Other network')
+        ->assertPresent('@check-network-hint')
+        ->click('@report-open')
+        ->fill('@report-message', 'Bought it sealed yesterday')
+        ->fill('@report-email', 'buyer@example.com')
+        ->click('@report-submit')
+        ->assertPresent('@report-sent')
+        ->assertSee('Your report was sent')
+        ->assertSee('Checked before')
+        ->assertMissing('@report-open')
+        ->assertNoJavaScriptErrors();
+
+    expect(ProductUnitReport::query()->sole())
+        ->message->toBe('Bought it sealed yesterday')
+        ->contact_email->toBe('buyer@example.com');
 });
 
 test('the public page switches language, and the server answers in that language too', function (string $locale, string $title, string $refusal) {
@@ -178,5 +209,33 @@ test('the run overview shows unusual serials first and filters between them', fu
         ->assertSeeIn('@label-unit-row', $copied->formattedSerial())
         ->click('@label-filter-all')
         ->assertCount('@label-unit-row', 5)
+        ->assertNoJavaScriptErrors();
+});
+
+test('the run overview opens on what buyers reported, with their words', function () {
+    [$user, $organization] = newOrganizationMember();
+
+    $product = Product::factory()->for($organization)->create([
+        'name' => 'Magnetic Building Set',
+        'supplier_connection_id' => newSupplierConnection($organization)->id,
+    ]);
+
+    $batch = LabelBatch::issue($product, 3, 'Spielwaren Muster AG', null, $user, $organization);
+    $reported = $batch->units()->first();
+    $reported->check(str_repeat('a', 64), str_repeat('1', 64));
+    $last = $reported->check(str_repeat('b', 64), str_repeat('2', 64));
+    $reported->reports()->create(['product_unit_check_id' => $last['checkId'], 'message' => 'Never opened before', 'contact_email' => 'buyer@example.com']);
+
+    $this->actingAs($user);
+
+    visit(route('products.label-batches.show', ['current_organization' => $organization->slug, 'product' => $product->id, 'label_batch' => $batch->id]))
+        ->assertSeeIn('@label-batch-reported-count', '1')
+        ->assertCount('@label-unit-row', 1)
+        ->assertSeeIn('@label-unit-row', $reported->formattedSerial())
+        ->assertSeeIn('@label-unit-reports', 'Reported by 1 buyer')
+        ->assertSeeIn('@label-unit-report', 'Never opened before')
+        ->assertSeeIn('@label-unit-report', 'buyer@example.com')
+        ->click('@label-filter-all')
+        ->assertCount('@label-unit-row', 3)
         ->assertNoJavaScriptErrors();
 });
