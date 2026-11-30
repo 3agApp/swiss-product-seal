@@ -5,11 +5,13 @@ use App\Models\Product;
 use App\Models\ProductUnit;
 use App\Models\ProductUnitCheck;
 use App\Models\ProductUnitReport;
+use App\Models\User;
 use App\Notifications\Products\UnitReported;
 use App\Support\Turnstile;
 use App\Support\UnitDevice;
 use App\Support\UnitNetwork;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
@@ -574,4 +576,101 @@ test('a report\'s message and address are checked', function () {
         ->assertInertia(fn (Assert $page) => $page->where('checkResult.reportable', true));
 
     expect(ProductUnitReport::query()->count())->toBe(0);
+});
+
+/**
+ * A serial of a distributor with one member, checked once from some other device.
+ *
+ * @return array{0: ProductUnit, 1: User}
+ */
+function aPacketCheckedElsewhere(): array
+{
+    [$user, $organization] = newOrganizationMember();
+    $product = Product::factory()->for($organization)->create(['supplier_connection_id' => newSupplierConnection($organization)->id]);
+
+    $unit = ProductUnit::factory()
+        ->for(LabelBatch::factory()->for($product)->for($organization), 'batch')
+        ->for($product)
+        ->checkedBy(str_repeat('a', 64))
+        ->create();
+
+    return [$unit, $user];
+}
+
+test('a device reports a packet once, however often it checks it again', function () {
+    Notification::fake();
+    [$unit, $user] = aPacketCheckedElsewhere();
+    [$buyer] = aBrowser();
+
+    checkPacket($unit, $buyer);
+    reportPacket($unit)->assertRedirect($unit->url());
+
+    checkPacket($unit, $buyer);
+
+    $this->get($unit->url())
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('checkResult.status', 'checked_elsewhere')
+            ->where('checkResult.reportable', false));
+
+    reportPacket($unit)->assertSessionHasErrors('report');
+
+    expect($unit->reports()->count())->toBe(1);
+    Notification::assertSentToTimes($user, UnitReported::class, 1);
+});
+
+test('a second buyer\'s report the same day is kept, without another mail', function () {
+    Notification::fake();
+    [$unit, $user] = aPacketCheckedElsewhere();
+    [$first] = aBrowser();
+    [$second] = aBrowser();
+
+    checkPacket($unit, $first);
+    reportPacket($unit)->assertRedirect($unit->url());
+
+    checkPacket($unit, $second);
+    reportPacket($unit)->assertRedirect($unit->url());
+
+    expect($unit->reports()->count())->toBe(2);
+    Notification::assertSentToTimes($user, UnitReported::class, 1);
+
+    $this->travel(25)->hours();
+    [$third] = aBrowser();
+
+    checkPacket($unit, $third);
+    reportPacket($unit)->assertRedirect($unit->url());
+
+    Notification::assertSentToTimes($user, UnitReported::class, 2);
+});
+
+test('a contact address that could carry a link is turned away', function (string $address) {
+    [$unit] = aPacketCheckedElsewhere();
+    [$buyer] = aBrowser();
+
+    checkPacket($unit, $buyer);
+
+    reportPacket($unit, ['contact_email' => $address])->assertSessionHasErrors('contact_email');
+
+    expect($unit->reports()->count())->toBe(0);
+})->with([
+    'a quoted Markdown link' => ['"[click](https://evil.example)"@example.com'],
+    'a quoted tag' => ['"<b>hi</b>"@example.com'],
+]);
+
+test('two sends of the same report racing each other leave one report and no error page', function () {
+    Notification::fake();
+    [$unit] = aPacketCheckedElsewhere();
+    [$buyer] = aBrowser();
+
+    checkPacket($unit, $buyer);
+    $check = $unit->checks()->reorder('id', 'desc')->first();
+
+    /** The other send wins the insert just after this one looked. */
+    ProductUnitReport::creating(function () use ($unit, $check) {
+        DB::table('product_unit_reports')->insert(['product_unit_id' => $unit->id, 'product_unit_check_id' => $check->id, 'created_at' => now()]);
+    });
+
+    reportPacket($unit)->assertSessionHasErrors('report');
+
+    expect($unit->reports()->count())->toBe(1);
+    Notification::assertNothingSent();
 });

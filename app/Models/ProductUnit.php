@@ -90,6 +90,20 @@ class ProductUnit extends Model
     }
 
     /**
+     * Whether a buyer on this device has already reported the serial.
+     *
+     * A device reports a packet once, however often it checks it again:
+     * otherwise every fresh check would be one more report, and one more
+     * mail to the distributor.
+     */
+    public function reportedFrom(string $deviceHash): bool
+    {
+        return $this->reports()
+            ->whereHas('check', fn ($query) => $query->where('device_hash', $deviceHash))
+            ->exists();
+    }
+
+    /**
      * Get the serial the way it is printed.
      */
     public function formattedSerial(): string

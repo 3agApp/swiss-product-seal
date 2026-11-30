@@ -19,6 +19,7 @@ use App\Support\UnitDevice;
 use App\Support\UnitNetwork;
 use App\Support\UnitSerial;
 use App\Support\Watermark;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
@@ -139,8 +140,11 @@ class PublicProductController extends Controller
             return back();
         }
 
-        $result = $unit->check(UnitDevice::hash($request), UnitNetwork::hash($request));
-        $reportable = $result['status'] === ProductUnitStatus::CheckedElsewhere && $result['checkId'] !== null;
+        $device = UnitDevice::hash($request);
+        $result = $unit->check($device, UnitNetwork::hash($request));
+        $reportable = $result['status'] === ProductUnitStatus::CheckedElsewhere
+            && $result['checkId'] !== null
+            && ! $unit->reportedFrom($device);
 
         $checkId = $result['checkId'];
         unset($result['checkId']);
@@ -197,7 +201,12 @@ class PublicProductController extends Controller
 
         $validated = $request->validate([
             'message' => ['nullable', 'string', 'max:1000'],
-            'contact_email' => ['nullable', 'string', 'email', 'max:255'],
+            /**
+             * Strict, and with nothing that could make a link: the address
+             * goes into a mail the distributor reads, and the plain RFC
+             * rule lets a quoted part like "[click](https://...)" through.
+             */
+            'contact_email' => ['nullable', 'string', 'email:strict', 'not_regex:/[\[\]()<>"\\\\]/', 'max:255'],
         ]);
 
         $check = is_array($reportable) && ($reportable['product'] ?? null) === $product->uuid
@@ -209,17 +218,33 @@ class PublicProductController extends Controller
                 ->first()
             : null;
 
-        if ($check === null || $check->report()->exists()) {
-            throw ValidationException::withMessages([
-                'report' => __('There is no check to report. Check the serial again first.'),
-            ]);
+        $nothingToReport = ValidationException::withMessages([
+            'report' => __('There is no check to report. Check the serial again first.'),
+        ]);
+
+        if ($check === null || $check->report()->exists() || $check->unit->reportedFrom($check->device_hash)) {
+            throw $nothingToReport;
         }
 
-        $report = $check->unit->reports()->create([
-            'product_unit_check_id' => $check->id,
-            'message' => $validated['message'] ?? null,
-            'contact_email' => $validated['contact_email'] ?? null,
-        ]);
+        /**
+         * Reported a little earlier, the distributor has already heard: the
+         * new report is kept and shown on the run's page, without another mail.
+         */
+        $recentlyReported = $check->unit->reports()->where('created_at', '>=', now()->subDay())->exists();
+
+        /**
+         * The unique index settles two sends of the same form racing each
+         * other: the one that loses is told what a repeat is told.
+         */
+        try {
+            $report = $check->unit->reports()->create([
+                'product_unit_check_id' => $check->id,
+                'message' => $validated['message'] ?? null,
+                'contact_email' => $validated['contact_email'] ?? null,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            throw $nothingToReport;
+        }
 
         $request->session()->forget(self::REPORTABLE_KEY);
         $request->session()->flash(self::REPORT_SENT_KEY, $product->uuid);
@@ -230,12 +255,14 @@ class PublicProductController extends Controller
             $request->session()->flash(self::RESULT_KEY, [...$result, 'reportable' => false]);
         }
 
-        $distributor = $product->organization;
-        $recipients = $distributor->members()
-            ->get()
-            ->filter(fn (User $member): bool => $member->hasOrganizationPermission($distributor, OrganizationPermission::UpdateProduct));
+        if (! $recentlyReported) {
+            $distributor = $product->organization;
+            $recipients = $distributor->members()
+                ->get()
+                ->filter(fn (User $member): bool => $member->hasOrganizationPermission($distributor, OrganizationPermission::UpdateProduct));
 
-        Notification::send($recipients, new UnitReported($report, $check->unit->setRelation('product', $product)));
+            Notification::send($recipients, new UnitReported($report, $check->unit->setRelation('product', $product)));
+        }
 
         return redirect()->to($check->unit->url());
     }
