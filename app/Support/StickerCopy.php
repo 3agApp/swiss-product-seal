@@ -41,6 +41,10 @@ class StickerCopy
      * ..."). The brand is printed ahead of the name already, so it is taken
      * off the front of the name rather than printed twice.
      *
+     * A version is printed after the name and is never what gets cut: the
+     * 2024 and the 2025 box carry the same name, and the version is the one
+     * thing on the sticker that tells them apart.
+     *
      * @return array{brand: string|null, name: string}
      */
     public function for(Product $product): array
@@ -53,18 +57,22 @@ class StickerCopy
             $brand = mb_strtoupper($brand);
         }
 
-        return ['brand' => $brand, 'name' => $this->fit($brand, $name)];
+        $version = filled($product->version_label) ? '· '.trim($product->version_label) : null;
+
+        return ['brand' => $brand, 'name' => $this->fit($brand, $name, $version)];
     }
 
     /**
-     * Shorten the name, a word at a time, until it fits after the brand.
+     * Shorten the name, a word at a time, until it fits after the brand,
+     * with the version kept whole after it.
      */
-    private function fit(?string $brand, string $name): string
+    private function fit(?string $brand, string $name, ?string $version = null): string
     {
         $words = preg_split('/\s+/u', trim($name), flags: PREG_SPLIT_NO_EMPTY) ?: [];
+        $suffix = $version === null ? [] : (preg_split('/\s+/u', $version, flags: PREG_SPLIT_NO_EMPTY) ?: []);
 
-        if ($this->fits($brand, $words)) {
-            return implode(' ', $words);
+        if ($this->fits($brand, [...$words, ...$suffix])) {
+            return implode(' ', [...$words, ...$suffix]);
         }
 
         while (count($words) > 1) {
@@ -73,12 +81,12 @@ class StickerCopy
             $shortened = $words;
             $shortened[] = rtrim(array_pop($shortened), ':;,.-–').'...';
 
-            if ($this->fits($brand, $shortened)) {
-                return implode(' ', $shortened);
+            if ($this->fits($brand, [...$shortened, ...$suffix])) {
+                return implode(' ', [...$shortened, ...$suffix]);
             }
         }
 
-        return ($words[0] ?? '').'...';
+        return implode(' ', [($words[0] ?? '').'...', ...$suffix]);
     }
 
     /**

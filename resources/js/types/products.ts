@@ -287,11 +287,23 @@ export type PublicProductImage = {
 export type PublicProduct = {
     uuid: string;
     name: string;
+    /** Which version of the product the packet is, when it has versions. */
+    versionLabel: string | null;
     brand: string | null;
     /** The brand's logo, when it has one. */
     brandLogoUrl: string | null;
     ean: string | null;
     internal_article_number: string | null;
+};
+
+/**
+ * Another version of a product, as the public page lists it.
+ */
+export type PublicProductVersion = {
+    label: string;
+    ean: string | null;
+    /** The version's own public page. */
+    url: string;
 };
 
 /**
@@ -328,6 +340,11 @@ export type UnitCheckResult = {
     }[];
     /** Whether the reader may report that the earlier checks were not theirs. */
     reportable?: boolean;
+    /**
+     * The version the reader was taken to, when the code they typed belongs
+     * to another version than the page they typed it on.
+     */
+    otherVersion?: string | null;
 };
 
 /**
@@ -400,6 +417,8 @@ export type LabelUnitReport = {
 export type Product = {
     id: number;
     name: string;
+    /** Which version of the product this is, e.g. "v2"; null when it has none. */
+    version_label: string | null;
     /** Still sold in the webshop, as the source or a person last said. */
     is_active: boolean;
     brand_id: number | null;
@@ -532,6 +551,22 @@ export type ProductDocument = {
     is_public: boolean;
     uploaded_by: string | null;
     created_at: string | null;
+    /** The other versions of the product, that the viewer may open, holding the same file. */
+    shared_with: { id: number; label: string }[];
+    /** Whether any other version holds the same file, whether or not it is listed. */
+    is_shared: boolean;
+};
+
+/**
+ * One version of a product, as the switcher at the top of its page lists it.
+ */
+export type ProductVersion = {
+    id: number;
+    label: string;
+    review_status: ProductReviewStatus;
+    review_status_label: string;
+    /** Whether this is the version the page is showing. */
+    is_current: boolean;
 };
 
 /**

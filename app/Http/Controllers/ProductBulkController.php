@@ -17,7 +17,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
@@ -100,10 +99,10 @@ class ProductBulkController extends Controller
 
         foreach ($products as $product) {
             /**
-             * The foreign key takes the document rows, but a cascade fires
-             * no model event and so leaves the files behind. They go first.
+             * The papers only this product holds go with it, files and all.
+             * One another version still holds stays for that version.
              */
-            Storage::disk(ProductDocument::DISK)->deleteDirectory(ProductDocument::directoryFor($product));
+            ProductDocument::clearAwayFor($product);
 
             $product->delete();
         }

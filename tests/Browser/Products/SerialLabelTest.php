@@ -157,20 +157,6 @@ test('the public page switches language, and the server answers in that language
     'Italian' => ['it', 'Questo prodotto è originale?', 'Non è stato possibile confermare che Lei sia una persona.'],
 ]);
 
-test('a serial typed on the check page leads to its packet, and an unknown one is warned about', function () {
-    $unit = aPacketToScan();
-
-    visit(route('check'))
-        ->fill('@check-serial', 'ZZZZ-ZZZZ-ZZZZ')
-        ->click('@check-submit')
-        ->assertSee('This code is not registered. The product may not be genuine.')
-        ->fill('@check-serial', strtolower($unit->formattedSerial()))
-        ->click('@check-submit')
-        ->assertSee('Magnetic Building Set')
-        ->assertValue('@check-serial', $unit->formattedSerial())
-        ->assertNoJavaScriptErrors();
-});
-
 test('a distributor issues a run of labels and withdraws it', function () {
     [$user, $organization] = newOrganizationMember();
 

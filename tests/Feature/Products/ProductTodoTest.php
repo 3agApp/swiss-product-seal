@@ -92,3 +92,17 @@ test('a next product outside the to-do is ignored and the page stays on the subm
         ])
         ->assertRedirect(route('products.edit', ['current_organization' => $supplier->slug, 'product' => $older->id]));
 });
+
+test('the products either side are named with their versions', function () {
+    [$supplierUser, $supplier, $sentBack, $older, $newer] = supplierWithTodo();
+
+    $sentBack->forceFill(['version_label' => '2024'])->save();
+    $newer->forceFill(['version_label' => '2025'])->save();
+
+    $this->actingAs($supplierUser)
+        ->get(route('products.edit', ['current_organization' => $supplier->slug, 'product' => $older->id]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('todo.previous', ['id' => $sentBack->id, 'name' => 'Sent Back · 2024'])
+            ->where('todo.next', ['id' => $newer->id, 'name' => 'Newer Draft · 2025']),
+        );
+});

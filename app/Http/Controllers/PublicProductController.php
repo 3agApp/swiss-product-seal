@@ -104,6 +104,13 @@ class PublicProductController extends Controller
      * which article it does belong to would hand a counterfeiter a list of
      * working codes.
      *
+     * Another version of the same product is not another article. A buyer
+     * holding the 2025 box who reached the 2024 page -- a shared link, an
+     * old bookmark -- has a genuine code, and being told otherwise would be
+     * a false alarm. The check is made, and the reader is taken to the
+     * version the code belongs to, with a note saying so: that version's
+     * papers are the ones that cover the box in their hand.
+     *
      * The answer travels to the next page in the session rather than the
      * address, so it is shown once, to whoever asked, and a shared link
      * shows nothing.
@@ -124,6 +131,7 @@ class PublicProductController extends Controller
 
         $typed = $request->string('serial')->toString();
         $unit = $this->findUnit($product, $typed);
+        $version = $unit === null || $unit->product_id === $product->id ? $product : $unit->product;
 
         if ($unit === null) {
             $request->session()->flash(self::RESULT_KEY, [
@@ -150,11 +158,16 @@ class PublicProductController extends Controller
         unset($result['checkId']);
 
         $answer = [
-            'product' => $product->uuid,
+            'product' => $version->uuid,
             'serial' => $unit->formattedSerial(),
             ...$result,
             'status' => $result['status']->value,
             'reportable' => $reportable,
+            /**
+             * The version the reader was taken to, when the code belongs to
+             * another version than the page it was typed on.
+             */
+            'otherVersion' => $version->is($product) ? null : ($version->version_label ?? $version->name),
         ];
 
         $request->session()->flash(self::RESULT_KEY, $answer);
@@ -165,7 +178,7 @@ class PublicProductController extends Controller
          */
         if ($reportable) {
             $request->session()->put(self::REPORTABLE_KEY, [
-                'product' => $product->uuid,
+                'product' => $version->uuid,
                 'unit' => $unit->id,
                 'check' => $checkId,
                 'result' => $answer,
@@ -174,7 +187,7 @@ class PublicProductController extends Controller
             $request->session()->forget(self::REPORTABLE_KEY);
         }
 
-        return redirect()->to($unit->setRelation('product', $product)->url());
+        return redirect()->to($unit->setRelation('product', $version)->url());
     }
 
     /**
@@ -315,7 +328,7 @@ class PublicProductController extends Controller
     {
         abort_unless($document->is_public && $document->previewKind() === DocumentPreviewKind::Pdf, 404);
 
-        $path = Watermark::forPublic($product, $document);
+        $path = Watermark::forPublic($document);
 
         abort_if($path === null, 404);
 
@@ -345,7 +358,7 @@ class PublicProductController extends Controller
          */
         $path = $document->type === ProductDocumentType::SafetyImage
             ? $document->path
-            : Watermark::forPublic($product, $document);
+            : Watermark::forPublic($document);
 
         abort_if($path === null, 404);
 
@@ -381,7 +394,7 @@ class PublicProductController extends Controller
     /**
      * Get what the public page shows about the product itself.
      *
-     * @return array{product: array{uuid: string, name: string, brand: string|null, brandLogoUrl: string|null, ean: string|null, internal_article_number: string|null}, safety: array<string, string|null>, warningImages: array<array{id: int, url: string, name: string}>, seal: ProductSeal, images: array<array{id: int, url: string, name: string}>, documents: array<array{id: int, type: string, title: string|null, kind: string, size: int, url: string}>, importer: array<string, string|null>, locale: string, checkUrl: string, reportUrl: string, checkable: bool, turnstileSiteKey: string|null}
+     * @return array{product: array{uuid: string, name: string, versionLabel: string|null, brand: string|null, brandLogoUrl: string|null, ean: string|null, internal_article_number: string|null}, safety: array<string, string|null>, warningImages: array<array{id: int, url: string, name: string}>, seal: ProductSeal, images: array<array{id: int, url: string, name: string}>, documents: array<array{id: int, type: string, title: string|null, kind: string, size: int, url: string}>, importer: array<string, string|null>, locale: string, checkUrl: string, reportUrl: string, checkable: bool, turnstileSiteKey: string|null, otherVersions: array<array{label: string, ean: string|null, url: string}>}
      */
     protected function toPageArray(Product $product): array
     {
@@ -395,6 +408,11 @@ class PublicProductController extends Controller
             'product' => [
                 'uuid' => $product->uuid,
                 'name' => $product->name,
+                /**
+                 * Which version the packet is, so a buyer holding the 2024
+                 * box knows the papers below are the 2024 box's.
+                 */
+                'versionLabel' => $product->version_label,
                 'brand' => $product->brand?->name,
                 'brandLogoUrl' => $product->brand?->logo_path === null ? null : route('products.public.brand-logo', [
                     'product' => $product->uuid,
@@ -435,14 +453,40 @@ class PublicProductController extends Controller
             /**
              * Whether the product's packets carry serials at all, so the
              * page only offers to check one when there is one to check.
+             * Any version's count: a code typed here may belong to another.
              */
-            'checkable' => $product->units()->exists(),
+            'checkable' => ProductUnit::query()->whereIn('product_id', $this->versionIdsOf($product))->exists(),
             'turnstileSiteKey' => Turnstile::siteKey(),
+            'otherVersions' => $this->toOtherVersionArray($product),
         ];
     }
 
     /**
-     * Find the packet a serial names, among this product's packets only.
+     * Get the product's other versions, so a buyer whose box does not match
+     * this page can find the one that does.
+     *
+     * Each by its name and barcode -- the barcode is printed on the box, so
+     * it is how a buyer tells the versions apart -- and the address of its
+     * own page. Nothing else: each version's papers stay on its own page,
+     * where they cannot be mistaken for this one's.
+     *
+     * @return array<array{label: string, ean: string|null, url: string}>
+     */
+    protected function toOtherVersionArray(Product $product): array
+    {
+        return $product->otherVersions()
+            ->map(fn (Product $version): array => [
+                'label' => $version->version_label ?? $version->name,
+                'ean' => $version->ean,
+                'url' => $version->publicUrl(),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Find the packet a serial names, among the packets of this product and
+     * of its other versions only.
      */
     protected function findUnit(Product $product, string $serial): ?ProductUnit
     {
@@ -452,7 +496,30 @@ class PublicProductController extends Controller
             return null;
         }
 
-        return $product->units()->where('serial', $serial)->first();
+        return ProductUnit::query()
+            ->where('serial', $serial)
+            ->whereIn('product_id', $this->versionIdsOf($product))
+            ->with('product')
+            ->first();
+    }
+
+    /**
+     * Get the ids of every version of the product, itself included: just
+     * its own when it has no other versions.
+     *
+     * @return list<int>
+     */
+    protected function versionIdsOf(Product $product): array
+    {
+        if ($product->product_family_id === null) {
+            return [$product->id];
+        }
+
+        return array_values(Product::query()
+            ->where('product_family_id', $product->product_family_id)
+            ->get(['id'])
+            ->map(fn (Product $version): int => $version->id)
+            ->all());
     }
 
     /**

@@ -3,7 +3,6 @@
 namespace App\Support;
 
 use App\Enums\DocumentPreviewKind;
-use App\Models\Product;
 use App\Models\ProductDocument;
 use GdImage;
 use Illuminate\Contracts\Process\ProcessResult;
@@ -76,7 +75,7 @@ class Watermark
      * not a picture or a PDF -- or when stamping it failed. Never the
      * original's path: a file that cannot be stamped is not handed out.
      */
-    public static function forPublic(Product $product, ProductDocument $document): ?string
+    public static function forPublic(ProductDocument $document): ?string
     {
         $kind = $document->previewKind();
         $disk = Storage::disk(ProductDocument::DISK);
@@ -85,7 +84,7 @@ class Watermark
             return null;
         }
 
-        $path = static::pathFor($product, $document);
+        $path = static::pathFor($document);
 
         if ($disk->exists($path)) {
             return $path;
@@ -111,7 +110,7 @@ class Watermark
     public static function forget(ProductDocument $document, ?string $except = null): void
     {
         $disk = Storage::disk(ProductDocument::DISK);
-        $directory = static::directoryFor($document->product_id);
+        $directory = static::directoryFor($document);
 
         collect($disk->files($directory))
             ->filter(fn (string $file) => Str::startsWith(basename($file), "{$document->id}-") && $file !== $except)
@@ -152,23 +151,26 @@ class Watermark
     /**
      * Get where the stamped copy of a document is kept.
      */
-    protected static function pathFor(Product $product, ProductDocument $document): string
+    protected static function pathFor(ProductDocument $document): string
     {
         $hash = substr(hash('sha256', self::VERSION."\0".static::text()."\0".$document->path), 0, 16);
         $extension = $document->previewKind() === DocumentPreviewKind::Pdf
             ? 'pdf'
             : Str::after((string) $document->previewContentType(), 'image/');
 
-        return static::directoryFor($product->id)."/{$document->id}-{$hash}.{$extension}";
+        return static::directoryFor($document)."/{$document->id}-{$hash}.{$extension}";
     }
 
     /**
-     * Get the directory a product's stamped copies are kept in: inside the
-     * product's own, so they go when the product does.
+     * Get the directory a document's stamped copies are kept in: beside the
+     * original, so they go when its directory does.
+     *
+     * Read off the file rather than off a product, because a paper shared
+     * between versions is stamped once for all of them.
      */
-    protected static function directoryFor(int $productId): string
+    protected static function directoryFor(ProductDocument $document): string
     {
-        return "product-documents/{$productId}/watermarked";
+        return dirname($document->path).'/watermarked';
     }
 
     /**

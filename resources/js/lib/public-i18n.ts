@@ -41,6 +41,11 @@ const en = {
     previousPicture: 'Previous picture',
     nextPicture: 'Next picture',
     ean: 'EAN',
+    versionHint: 'Check that the EAN on your packaging matches the one above.',
+    otherVersions: 'Other versions of this product',
+    otherVersionNotice:
+        'This code belongs to version {version}. You are now seeing the page for that version.',
+    version: 'Version {version}',
     articleNumber: 'Article no.',
 
     checkCardTitle: 'Is this product genuine?',
@@ -133,11 +138,6 @@ const en = {
     openInGoogleMaps: 'Open in Google Maps',
     close: 'Close',
     footer: 'Compliance information published by the company that places this product on the market.',
-
-    checkTitle: 'Check a product',
-    checkIntro:
-        "Type the serial printed beside the QR code on the box. It takes you to the product's page, where you can check it.",
-    checkButton: 'Check',
 };
 
 type Dictionary = Record<keyof typeof en, string>;
@@ -167,6 +167,12 @@ const de: Dictionary = {
     previousPicture: 'Vorheriges Bild',
     nextPicture: 'Nächstes Bild',
     ean: 'EAN',
+    versionHint:
+        'Prüfen Sie, ob die EAN auf Ihrer Verpackung mit der obigen übereinstimmt.',
+    otherVersions: 'Weitere Versionen dieses Produkts',
+    otherVersionNotice:
+        'Dieser Code gehört zur Version {version}. Sie sehen jetzt die Seite dieser Version.',
+    version: 'Version {version}',
     articleNumber: 'Artikelnr.',
 
     checkCardTitle: 'Ist dieses Produkt echt?',
@@ -259,11 +265,6 @@ const de: Dictionary = {
     openInGoogleMaps: 'In Google Maps öffnen',
     close: 'Schliessen',
     footer: 'Compliance-Informationen, veröffentlicht vom Unternehmen, das dieses Produkt in Verkehr bringt.',
-
-    checkTitle: 'Produkt prüfen',
-    checkIntro:
-        'Geben Sie die Seriennummer neben dem QR-Code auf der Verpackung ein. Sie gelangen zur Produktseite, wo Sie sie prüfen können.',
-    checkButton: 'Prüfen',
 };
 
 const fr: Dictionary = {
@@ -291,6 +292,12 @@ const fr: Dictionary = {
     previousPicture: 'Image précédente',
     nextPicture: 'Image suivante',
     ean: 'EAN',
+    versionHint:
+        'Vérifiez que l’EAN figurant sur votre emballage correspond à celui ci-dessus.',
+    otherVersions: 'Autres versions de ce produit',
+    otherVersionNotice:
+        'Ce code appartient à la version {version}. Vous voyez maintenant la page de cette version.',
+    version: 'Version {version}',
     articleNumber: 'N° d’article',
 
     checkCardTitle: 'Ce produit est-il authentique ?',
@@ -384,11 +391,6 @@ const fr: Dictionary = {
     openInGoogleMaps: 'Ouvrir dans Google Maps',
     close: 'Fermer',
     footer: 'Informations de conformité publiées par l’entreprise qui met ce produit sur le marché.',
-
-    checkTitle: 'Vérifier un produit',
-    checkIntro:
-        'Saisissez le numéro de série imprimé à côté du code QR sur l’emballage. Vous accédez à la page du produit, où vous pouvez le vérifier.',
-    checkButton: 'Vérifier',
 };
 
 const it: Dictionary = {
@@ -415,6 +417,12 @@ const it: Dictionary = {
     previousPicture: 'Immagine precedente',
     nextPicture: 'Immagine successiva',
     ean: 'EAN',
+    versionHint:
+        'Verifichi che l’EAN sulla confezione corrisponda a quello indicato sopra.',
+    otherVersions: 'Altre versioni di questo prodotto',
+    otherVersionNotice:
+        'Questo codice appartiene alla versione {version}. Ora sta vedendo la pagina di quella versione.',
+    version: 'Versione {version}',
     articleNumber: 'N. articolo',
 
     checkCardTitle: 'Questo prodotto è originale?',
@@ -507,11 +515,6 @@ const it: Dictionary = {
     openInGoogleMaps: 'Apri in Google Maps',
     close: 'Chiudi',
     footer: 'Informazioni di conformità pubblicate dall’azienda che immette questo prodotto sul mercato.',
-
-    checkTitle: 'Verificare un prodotto',
-    checkIntro:
-        'Inserisca il numero di serie stampato accanto al codice QR sulla confezione. Arriverà alla pagina del prodotto, dove potrà verificarlo.',
-    checkButton: 'Verifica',
 };
 
 const DICTIONARIES: Record<PublicLocale, Dictionary> = { en, de, fr, it };

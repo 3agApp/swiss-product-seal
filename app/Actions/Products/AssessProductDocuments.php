@@ -488,6 +488,7 @@ class AssessProductDocuments
     {
         return collect([
             'Name' => $product->name,
+            'Version' => $product->version_label,
             'Brand' => $product->brand?->name,
             'Category' => $product->category->name,
             'Requirement template' => $product->template->name,

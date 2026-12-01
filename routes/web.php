@@ -2,7 +2,6 @@
 
 use App\Http\Controllers\BrandController;
 use App\Http\Controllers\BrandLogoController;
-use App\Http\Controllers\CheckUnitController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DashboardRedirectController;
 use App\Http\Controllers\ImpersonationController;
@@ -15,6 +14,7 @@ use App\Http\Controllers\ProductCategoryController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProductDocumentAnalysisController;
 use App\Http\Controllers\ProductDocumentController;
+use App\Http\Controllers\ProductDocumentLinkController;
 use App\Http\Controllers\ProductDocumentVisibilityController;
 use App\Http\Controllers\ProductImageVisibilityController;
 use App\Http\Controllers\ProductImportController;
@@ -22,6 +22,7 @@ use App\Http\Controllers\ProductReviewController;
 use App\Http\Controllers\ProductSealController;
 use App\Http\Controllers\ProductTemplateController;
 use App\Http\Controllers\ProductTranslationController;
+use App\Http\Controllers\ProductVersionController;
 use App\Http\Controllers\PublicProductController;
 use App\Http\Controllers\SealStickerController;
 use App\Http\Controllers\SearchController;
@@ -83,9 +84,6 @@ Route::middleware(['throttle:unit-check', SetPublicLocale::class])->group(functi
 
     Route::post('p/{product:uuid}/check', [PublicProductController::class, 'check'])->name('products.public.check');
     Route::post('p/{product:uuid}/report', [PublicProductController::class, 'report'])->name('products.public.report');
-
-    Route::get('check', [CheckUnitController::class, 'show'])->name('check');
-    Route::post('check', [CheckUnitController::class, 'store'])->name('check.store');
 });
 
 Route::prefix('{current_organization}')
@@ -105,6 +103,11 @@ Route::prefix('{current_organization}')
             Route::get('products/{product}', [ProductController::class, 'edit'])->name('products.edit');
             Route::patch('products/{product}', [ProductController::class, 'update'])->name('products.update');
             Route::delete('products/{product}', [ProductController::class, 'destroy'])->name('products.destroy');
+
+            /**
+             * Another version of the product, copied from this one.
+             */
+            Route::post('products/{product}/versions', [ProductVersionController::class, 'store'])->name('products.versions.store');
 
             /**
              * Handing the product between the two sides. A move rather than
@@ -173,6 +176,12 @@ Route::prefix('{current_organization}')
             Route::get('products/{product}/documents/{document}/preview', [ProductDocumentController::class, 'preview'])
                 ->name('products.documents.preview');
             Route::patch('products/{product}/documents/{document}', [ProductDocumentController::class, 'update'])->name('products.documents.update');
+
+            /**
+             * Which other versions of the product a paper is filed against.
+             */
+            Route::post('products/{product}/documents/{document}/links', [ProductDocumentLinkController::class, 'store'])->name('products.documents.links.store');
+            Route::delete('products/{product}/documents/{document}/link', [ProductDocumentLinkController::class, 'destroy'])->name('products.documents.links.destroy');
             Route::delete('products/{product}/documents/{document}', [ProductDocumentController::class, 'destroy'])->name('products.documents.destroy');
 
             /**

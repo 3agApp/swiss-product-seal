@@ -4,7 +4,6 @@ namespace App\Data;
 
 use App\Enums\ProductDocumentType;
 use App\Models\Product;
-use App\Models\ProductDocument;
 use App\Models\ProductDocumentAnalysis;
 use App\Models\ProductDocumentAnalysisFinding;
 
@@ -17,18 +16,35 @@ class ProductDocumentAnalysisView
      * Get the latest reading of every paper on the product, keyed by the
      * paper's id. Papers never read are left out.
      *
-     * Reuses the papers the page has already loaded rather than asking for
-     * them again.
+     * Only readings made against this product count. A paper shared between
+     * versions is read against the details of the version it was asked for
+     * from -- its barcode, its article numbers -- and what that reading
+     * found is about that version, not this one. A reading that names no
+     * product was made for a version since deleted, and belongs to none.
      *
      * @return array<int, array<string, mixed>>
      */
     public static function latestFor(Product $product): array
     {
-        return $product->documents
-            ->load(['latestAnalysis.findings', 'latestAnalysis.requester'])
-            ->filter(fn (ProductDocument $document): bool => $document->latestAnalysis !== null)
-            ->mapWithKeys(fn (ProductDocument $document): array => [
-                $document->id => self::detail($document->latestAnalysis),
+        $documentIds = $product->documents->modelKeys();
+
+        if ($documentIds === []) {
+            return [];
+        }
+
+        $latestIds = ProductDocumentAnalysis::query()
+            ->selectRaw('max(id) as id')
+            ->whereIn('product_document_id', $documentIds)
+            ->where('product_id', $product->id)
+            ->groupBy('product_document_id')
+            ->pluck('id');
+
+        return ProductDocumentAnalysis::query()
+            ->whereKey($latestIds)
+            ->with(['findings', 'requester'])
+            ->get()
+            ->mapWithKeys(fn (ProductDocumentAnalysis $analysis): array => [
+                $analysis->product_document_id => self::detail($analysis),
             ])
             ->all();
     }

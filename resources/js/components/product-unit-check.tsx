@@ -257,6 +257,16 @@ function Result({
             data-test="check-result"
             data-status={result.status}
         >
+            {result.otherVersion ? (
+                <p
+                    className="mb-3 border-b border-current/10 pb-3 text-xs font-medium"
+                    data-test="check-result-other-version"
+                >
+                    {t('otherVersionNotice', {
+                        version: result.otherVersion,
+                    })}
+                </p>
+            ) : null}
             <div className="flex items-start gap-3">
                 <Icon
                     className={cn('mt-0.5 size-5 shrink-0', look.tone.icon)}

@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Products;
 
 use App\Enums\ProductDocumentType;
+use App\Models\Product;
 use App\Support\HeicImage;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -59,7 +60,16 @@ class SaveProductDocumentRequest extends FormRequest
      */
     public function rules(): array
     {
+        /** @var Product $product */
+        $product = $this->route('product');
+
         return [
+            /**
+             * Other versions of the product to file the same papers
+             * against, so a declaration that covers both is uploaded once.
+             */
+            'also_link_to' => ['nullable', 'array'],
+            'also_link_to.*' => ['integer', 'distinct', Rule::in($product->otherVersions()->modelKeys())],
             'documents' => ['required', 'array', 'min:1', 'max:'.self::MAX_FILES],
             'documents.*.type' => ['required', Rule::enum(ProductDocumentType::class)],
             'documents.*.title' => ['nullable', 'string', 'max:255'],
@@ -143,6 +153,16 @@ class SaveProductDocumentRequest extends FormRequest
     }
 
     /**
+     * Get the other versions the papers are filed against as well.
+     *
+     * @return list<int>
+     */
+    public function alsoLinkTo(): array
+    {
+        return array_values(array_map('intval', (array) $this->validated('also_link_to', [])));
+    }
+
+    /**
      * Get the custom validation messages.
      *
      * Every message names the row it is about, because a batch of eight
@@ -154,6 +174,7 @@ class SaveProductDocumentRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'also_link_to.*.in' => __('Documents can only be shared between versions of the same product.'),
             'documents.required' => __('Choose at least one file to upload.'),
             'documents.array' => __('Choose at least one file to upload.'),
             'documents.max' => __('Upload no more than :max files at a time.'),

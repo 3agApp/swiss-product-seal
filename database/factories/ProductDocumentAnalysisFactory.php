@@ -26,6 +26,13 @@ class ProductDocumentAnalysisFactory extends Factory
     {
         return [
             'product_document_id' => ProductDocument::factory(),
+            /**
+             * Read against the product the paper was filed against, as a
+             * run asked for from that product's page would be.
+             */
+            'product_id' => fn (array $attributes) => ProductDocument::query()
+                ->whereKey($attributes['product_document_id'])
+                ->value('product_id'),
             'organization_id' => Organization::factory(),
             'requested_by' => null,
             'status' => AssessmentStatus::Queued,

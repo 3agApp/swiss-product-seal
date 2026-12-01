@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *
  * @property int $id
  * @property int $product_document_id
+ * @property int|null $product_id
  * @property int $organization_id
  * @property int|null $requested_by
  * @property AssessmentStatus $status
@@ -39,12 +40,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read ProductDocument $document
+ * @property-read Product|null $product
  * @property-read Organization $organization
  * @property-read User|null $requester
  * @property-read Collection<int, ProductDocumentAnalysisFinding> $findings
  * @property-read int|null $findings_count
  */
 #[Fillable([
+    'product_id',
     'organization_id',
     'requested_by',
     'status',
@@ -62,6 +65,20 @@ class ProductDocumentAnalysis extends Model
 {
     /** @use HasFactory<ProductDocumentAnalysisFactory> */
     use HasFactory;
+
+    /**
+     * The version of the product the paper was read against, while it is
+     * still there.
+     *
+     * A paper shared between versions is read against the details of the
+     * one it was asked for from.
+     *
+     * @return BelongsTo<Product, $this>
+     */
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(Product::class);
+    }
 
     /**
      * The paper that was read.

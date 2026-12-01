@@ -158,6 +158,8 @@ class ProductEvent extends Model
 
         return match ($field) {
             'name' => __('Name'),
+            'version_label' => __('Version'),
+            'product_family_id' => __('Versions'),
             'document' => __('Document'),
             'document_title' => __('Document title'),
             'seal_override' => __('Public seal'),

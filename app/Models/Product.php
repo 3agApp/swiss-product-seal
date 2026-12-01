@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Str;
@@ -28,8 +29,10 @@ use LogicException;
  * @property int $id
  * @property string $uuid
  * @property int $organization_id
+ * @property int|null $product_family_id
  * @property int $supplier_connection_id
  * @property string $name
+ * @property string|null $version_label
  * @property bool $is_active
  * @property string|null $short_description
  * @property string|null $long_description
@@ -64,6 +67,7 @@ use LogicException;
  * @property-read ProductCategory $category
  * @property-read ProductTemplate $template
  * @property-read SupplierConnection|null $supplierConnection
+ * @property-read ProductFamily|null $family
  * @property-read Collection<int, ProductDocument> $documents
  * @property-read Collection<int, ProductTranslation> $translations
  * @property-read Collection<int, ProductEvent> $events
@@ -73,6 +77,7 @@ use LogicException;
  */
 #[Fillable([
     'name',
+    'version_label',
     'is_active',
     'short_description',
     'long_description',
@@ -234,14 +239,76 @@ class Product extends Model
     /**
      * Get the papers filed against the product.
      *
+     * Through the links rather than a column on the paper, because one paper
+     * can cover several versions of a product: a declaration of conformity
+     * for the 2024 and the 2025 Tigerbox is one file, renewed once.
+     *
      * Ordered oldest first, so a kind that gathers several -- a test report
      * per component -- reads in the order the evidence arrived.
      *
-     * @return HasMany<ProductDocument, $this>
+     * @return BelongsToMany<ProductDocument, $this>
      */
-    public function documents(): HasMany
+    public function documents(): BelongsToMany
     {
-        return $this->hasMany(ProductDocument::class)->oldest();
+        return $this->belongsToMany(ProductDocument::class, 'product_document_links')
+            ->withTimestamps()
+            ->oldest('product_documents.created_at')
+            ->orderBy('product_documents.id');
+    }
+
+    /**
+     * Get the family of versions the product is one of, if it has any.
+     *
+     * @return BelongsTo<ProductFamily, $this>
+     */
+    public function family(): BelongsTo
+    {
+        return $this->belongsTo(ProductFamily::class, 'product_family_id');
+    }
+
+    /**
+     * Get the other versions of the product, in the order they were added.
+     *
+     * Empty for a product that has no family.
+     *
+     * @return Collection<int, Product>
+     */
+    public function otherVersions(): Collection
+    {
+        if ($this->product_family_id === null) {
+            return new Collection;
+        }
+
+        return Product::query()
+            ->where('product_family_id', $this->product_family_id)
+            ->whereKeyNot($this->id)
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * Determine if another version of the product already goes by a name.
+     *
+     * Compared the way a reader compares them, without regard to case or
+     * the spaces around it: "V2 " and "v2" read as the same version.
+     */
+    public function hasOtherVersionNamed(string $label): bool
+    {
+        $wanted = Str::lower(trim($label));
+
+        return $this->otherVersions()
+            ->contains(fn (Product $version): bool => $version->version_label !== null
+                && Str::lower(trim($version->version_label)) === $wanted);
+    }
+
+    /**
+     * Get the name the product goes by with its version beside it.
+     *
+     * Just the name for a product that has no version label.
+     */
+    public function displayName(): string
+    {
+        return filled($this->version_label) ? "{$this->name} · {$this->version_label}" : $this->name;
     }
 
     /**
@@ -481,8 +548,8 @@ class Product extends Model
     }
 
     /**
-     * Scope the query to products whose name, barcode or either side's
-     * article number contains the term.
+     * Scope the query to products whose name, version, barcode or either
+     * side's article number contains the term.
      *
      * Both article numbers are searched because the two sides of a trade
      * know the same product by different ones, and each side pastes the
@@ -503,6 +570,7 @@ class Product extends Model
 
         $query->where(fn (Builder $query) => $query
             ->whereRaw("lower(products.name) like lower(?) escape '!'", [$pattern])
+            ->orWhereRaw("lower(products.version_label) like lower(?) escape '!'", [$pattern])
             ->orWhereRaw("lower(products.ean) like lower(?) escape '!'", [$pattern])
             ->orWhereRaw("lower(products.internal_article_number) like lower(?) escape '!'", [$pattern])
             ->orWhereRaw("lower(products.supplier_article_number) like lower(?) escape '!'", [$pattern]));

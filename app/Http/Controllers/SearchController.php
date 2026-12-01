@@ -51,11 +51,16 @@ class SearchController extends Controller
             'products' => (clone $products)
                 ->with(['supplierConnection.supplierOrganization', 'supplierConnection.distributorOrganization'])
                 ->orderBy('products.name')
+                ->orderBy('products.version_label')
                 ->limit(self::LIMIT)
                 ->get()
                 ->map(fn (Product $product) => [
                     'id' => $product->id,
-                    'name' => $product->name,
+                    /**
+                     * With its version, so the versions of one product do
+                     * not read as the same result twice.
+                     */
+                    'name' => $product->displayName(),
                     'articleNumber' => $product->internal_article_number,
                     'counterparty' => $this->counterpartyName($product->supplierConnection, $isSupplier),
                     'reviewStatus' => $product->review_status->value,

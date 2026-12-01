@@ -26,6 +26,7 @@ import ProductReviewPanel, {
     ProductReviewActions,
 } from '@/components/product-review-panel';
 import ProductReviewStatusBadge from '@/components/product-review-status-badge';
+import ProductVersionsSwitcher from '@/components/product-versions-switcher';
 import SealStickersCard from '@/components/seal-stickers-card';
 import SerialLabelsPanel from '@/components/serial-labels-panel';
 import WarningImagesField from '@/components/warning-images-field';
@@ -60,6 +61,7 @@ import type {
     ProductSealOverride,
     ProductTemplateOption,
     ProductTodo,
+    ProductVersion,
     SupplierConnectionOption,
 } from '@/types';
 
@@ -95,6 +97,10 @@ const FORM_ID = 'edit-product-form';
 type Props = {
     product: ProductDetail;
     permissions: ProductPermissions;
+    /** Every version of the product, this one among them; empty when it has none. */
+    versions: ProductVersion[];
+    /** Whether the viewer may add another version, copied from this one. */
+    canAddVersion: boolean;
     availableCountries: CountryOption[];
     countryRestrictions: Record<number, CountryRestriction>;
     availableDocumentTypes: ProductDocumentTypeOption[];
@@ -167,6 +173,8 @@ function tabFromUrl(url: string): Tab {
 export default function ProductEdit({
     product,
     permissions,
+    versions,
+    canAddVersion,
     availableCountries,
     countryRestrictions,
     availableDocumentTypes,
@@ -434,7 +442,13 @@ export default function ProductEdit({
 
     return (
         <>
-            <Head title={product.name} />
+            <Head
+                title={
+                    product.version_label
+                        ? `${product.name} · ${product.version_label}`
+                        : product.name
+                }
+            />
 
             {/*
              * Room under the page for the save bar to float over while it
@@ -471,6 +485,14 @@ export default function ProductEdit({
                                 label={product.review_status_label}
                             />
                         </div>
+                        <ProductVersionsSwitcher
+                            organizationSlug={organizationSlug}
+                            productId={product.id}
+                            productName={product.name}
+                            currentVersionLabel={product.version_label}
+                            versions={versions}
+                            canAddVersion={canAddVersion}
+                        />
                         <div className="text-muted-foreground flex flex-wrap gap-x-5 gap-y-1 text-sm">
                             {product.counterparty ? (
                                 <p>
@@ -679,6 +701,7 @@ export default function ProductEdit({
                                                 !permissions.canUpdateProduct
                                             }
                                             idPrefix="edit-product"
+                                            hasVersions={versions.length > 0}
                                             countryRestrictions={
                                                 countryRestrictions
                                             }
@@ -824,6 +847,9 @@ export default function ProductEdit({
                         <ProductDocumentsPanel
                             organizationSlug={organizationSlug}
                             productId={product.id}
+                            otherVersions={versions.filter(
+                                (version) => !version.is_current,
+                            )}
                             documents={product.documents.filter(
                                 (document) => document.type !== 'safety_image',
                             )}

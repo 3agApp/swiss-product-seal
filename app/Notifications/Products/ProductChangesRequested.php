@@ -52,12 +52,12 @@ class ProductChangesRequested extends Notification implements ShouldQueue
         $mail = (new MailMessage)
             ->subject(__(':distributorName sent :productName back with changes to make', [
                 'distributorName' => $distributor->name,
-                'productName' => $this->product->name,
+                'productName' => $this->product->displayName(),
             ]))
             ->line(__(':reviewerName at :distributorName reviewed :productName and asked for the following changes:', [
                 'reviewerName' => $this->reviewerName,
                 'distributorName' => $distributor->name,
-                'productName' => $this->product->name,
+                'productName' => $this->product->displayName(),
             ]));
 
         /**

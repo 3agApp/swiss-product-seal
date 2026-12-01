@@ -9,6 +9,7 @@ import {
     FileText,
     Hash,
     ImageOff,
+    Layers,
     Maximize2,
     ShieldAlert,
     ShieldCheck,
@@ -25,6 +26,7 @@ import { formatPublicDate, usePublicLocale } from '@/lib/public-i18n';
 import type { PublicLocale, PublicTranslate } from '@/lib/public-i18n';
 import { cn } from '@/lib/utils';
 import type {
+    PublicProductVersion,
     ProductDocumentType,
     ProductSeal,
     ProductSealStatus,
@@ -55,6 +57,11 @@ type Props = {
     checkable: boolean;
     turnstileSiteKey: string | null;
     /**
+     * The product's other versions, each with its barcode, so a buyer whose
+     * box does not match this page can find the one that does.
+     */
+    otherVersions: PublicProductVersion[];
+    /**
      * The serial off the scanned label, when the page was reached off one.
      */
     serial: string | null;
@@ -67,6 +74,62 @@ type Props = {
      */
     reportSent: boolean;
 };
+
+/**
+ * The product's other versions, for a buyer whose box may not be the one
+ * this page is about.
+ *
+ * Each goes by its name and barcode, because the barcode is printed on the
+ * box and is how a buyer tells the versions apart, and leads to its own
+ * page. None of their papers are shown here: on this page they could only
+ * be mistaken for this version's.
+ */
+function OtherVersions({
+    versions,
+    hasEan,
+    t,
+}: {
+    versions: PublicProductVersion[];
+    hasEan: boolean;
+    t: PublicTranslate;
+}) {
+    return (
+        <div
+            className="mt-4 border-t border-gray-100 pt-4"
+            data-test="product-other-versions"
+        >
+            {hasEan ? (
+                <p className="mb-3 text-xs leading-relaxed text-gray-500">
+                    {t('versionHint')}
+                </p>
+            ) : null}
+            <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+                <Layers className="size-3.5" aria-hidden />
+                {t('otherVersions')}
+            </p>
+            <ul className="divide-y divide-gray-100 rounded-xl border border-gray-100">
+                {versions.map((version) => (
+                    <li key={version.url}>
+                        <a
+                            href={version.url}
+                            className="flex items-center justify-between gap-3 px-3 py-2 text-sm hover:bg-gray-50"
+                            data-test="product-other-version"
+                        >
+                            <span className="font-medium text-gray-900">
+                                {version.label}
+                            </span>
+                            {version.ean ? (
+                                <span className="font-mono text-xs text-gray-500">
+                                    {t('ean')} {version.ean}
+                                </span>
+                            ) : null}
+                        </a>
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+}
 
 /**
  * How each seal reads at the top of the page. Like everywhere else the seal
@@ -112,6 +175,7 @@ export default function PublicProduct({
     checkUrl,
     checkable,
     turnstileSiteKey,
+    otherVersions,
     serial,
     checkResult,
     reportUrl,
@@ -122,7 +186,13 @@ export default function PublicProduct({
 
     return (
         <>
-            <Head title={product.name}>
+            <Head
+                title={
+                    product.versionLabel
+                        ? `${product.name} · ${product.versionLabel}`
+                        : product.name
+                }
+            >
                 <meta
                     name="description"
                     content={`${product.name}${product.brand ? ` by ${product.brand}` : ''} — compliance status: ${seal.label}.`}
@@ -184,6 +254,16 @@ export default function PublicProduct({
                                     >
                                         {product.name}
                                     </h1>
+                                    {product.versionLabel ? (
+                                        <p
+                                            className="text-sm text-gray-600"
+                                            data-test="product-version"
+                                        >
+                                            {t('version', {
+                                                version: product.versionLabel,
+                                            })}
+                                        </p>
+                                    ) : null}
                                 </div>
 
                                 {product.ean ||
@@ -208,6 +288,14 @@ export default function PublicProduct({
                                             />
                                         ) : null}
                                     </dl>
+                                ) : null}
+
+                                {otherVersions.length > 0 ? (
+                                    <OtherVersions
+                                        versions={otherVersions}
+                                        hasEan={product.ean !== null}
+                                        t={t}
+                                    />
                                 ) : null}
                             </div>
                         </section>

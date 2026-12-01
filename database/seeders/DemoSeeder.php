@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Actions\Products\CreateProductVersion;
 use App\Enums\Country;
 use App\Enums\OrganizationRole;
 use App\Enums\OrganizationType;
@@ -13,6 +14,7 @@ use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductDocument;
+use App\Models\ProductFamily;
 use App\Models\ProductTemplate;
 use App\Models\SupplierConnection;
 use App\Models\User;
@@ -100,6 +102,8 @@ class DemoSeeder extends Seeder
 
         $this->createProducts($nordwind, $nordwindTemplates, $nordwindBrands, $nordwindConnections, $staff, self::PRODUCTS);
         $this->createProducts($alpenwerk, $alpenwerkTemplates, $alpenwerkBrands, $alpenwerkConnections, $staff, (int) round(self::PRODUCTS / 6));
+
+        $this->createVersions($nordwind, $staff);
 
         $this->report($nordwind, $alpenwerk);
     }
@@ -539,6 +543,60 @@ class DemoSeeder extends Seeder
         });
 
         ProductDocument::query()->insert($documents);
+
+        /**
+         * Inserted in bulk, so no relation filed them: each paper is linked
+         * to the product it was written for here, the way an upload would
+         * link it, or no product would list it.
+         */
+        DB::table('product_document_links')->insertUsing(
+            ['product_id', 'product_document_id', 'created_at', 'updated_at'],
+            DB::table('product_documents')
+                ->select(['product_id', 'id', 'created_at', 'updated_at'])
+                ->whereIn('product_id', Product::query()->select('id')->where('organization_id', $organization->id)),
+        );
+    }
+
+    /**
+     * Give a few of the best documented products a second version.
+     *
+     * Copied the way the page copies one, so the pair shares its papers,
+     * and then made different where versions usually are: a barcode of its
+     * own, and a test report of its own in place of the shared one.
+     *
+     * @param  array<string, User>  $staff
+     */
+    protected function createVersions(Organization $organization, array $staff, int $count = 3): void
+    {
+        $createVersion = app(CreateProductVersion::class);
+
+        $originals = $organization->products()
+            ->withCount('documents')
+            ->orderByDesc('documents_count')
+            ->orderBy('id')
+            ->limit($count)
+            ->get();
+
+        foreach ($originals as $position => $original) {
+            $version = $createVersion->handle($original, '2025', $staff['owner'], $organization, '2024');
+
+            $version->forceFill([
+                'ean' => sprintf('76100000%05d', $version->id),
+                'internal_article_number' => sprintf('NW-%05d-25', $version->id),
+            ])->save();
+
+            $report = $version->documents()->where('type', ProductDocumentType::TestReport)->first();
+
+            if ($report !== null) {
+                $version->documents()->detach($report->id);
+                $version->documents()->create([
+                    'product_id' => $version->id,
+                    ...collect($this->documentRow($version, ProductDocumentType::TestReport, $staff['compliance']->id))
+                        ->except(['product_id', 'created_at', 'updated_at'])
+                        ->all(),
+                ]);
+            }
+        }
     }
 
     /**
@@ -769,6 +827,7 @@ class DemoSeeder extends Seeder
     {
         $this->command->newLine();
         $this->command->info('Seeded '.Product::query()->count().' products, '
+            .ProductFamily::query()->count().' with a second version, '
             .ProductDocument::query()->count().' documents, '
             .Brand::query()->count().' brands, '
             .ProductTemplate::query()->count().' templates across '

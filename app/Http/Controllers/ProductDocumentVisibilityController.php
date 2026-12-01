@@ -6,6 +6,7 @@ use App\Enums\ProductEventType;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductDocument;
+use App\Support\SharedDocument;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -47,14 +48,22 @@ class ProductDocumentVisibilityController extends Controller
         }
 
         if ($document->is_public !== $isPublic) {
+            /**
+             * A shared paper is shown or hidden on every version's page at
+             * once, so every version hears about it.
+             */
+            $versions = SharedDocument::versionsAllowing($document, 'publishDocuments');
+
             $document->forceFill(['is_public' => $isPublic])->save();
 
-            $product->recordEvent(
-                $isPublic ? ProductEventType::DocumentPublished : ProductEventType::DocumentUnpublished,
-                $request->user(),
-                $currentOrganization,
-                note: $document->name,
-            );
+            foreach ($versions as $version) {
+                $version->recordEvent(
+                    $isPublic ? ProductEventType::DocumentPublished : ProductEventType::DocumentUnpublished,
+                    $request->user(),
+                    $currentOrganization,
+                    note: $document->name,
+                );
+            }
         }
 
         Inertia::flash('toast', [

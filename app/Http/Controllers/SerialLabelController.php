@@ -109,7 +109,7 @@ class SerialLabelController extends Controller
         $checks = (int) $units->sum('checks_count');
 
         return Inertia::render('products/label-batch', [
-            'product' => ['id' => $product->id, 'name' => $product->name],
+            'product' => ['id' => $product->id, 'name' => $product->displayName()],
             'batch' => [
                 'id' => $labelBatch->id,
                 'quantity' => $labelBatch->quantity,
@@ -189,7 +189,7 @@ class SerialLabelController extends Controller
             $canvas->get_cpdf()->setPreferences(['PrintScaling' => 'None']);
         }
 
-        $name = Str::slug($product->name) ?: 'product';
+        $name = Str::slug($product->displayName()) ?: 'product';
 
         return $pdf->stream("{$name}-labels-{$labelBatch->uuid}.pdf");
     }

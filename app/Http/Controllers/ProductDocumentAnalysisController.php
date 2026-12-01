@@ -35,7 +35,7 @@ class ProductDocumentAnalysisController extends Controller
          * The product's own organization, not whichever one is in the URL,
          * for the same reason as ProductAssessmentController::store().
          */
-        $this->analyze->start($document, $request->user(), $product->organization);
+        $this->analyze->start($product, $document, $request->user(), $product->organization);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('AI analysis started. It usually takes under a minute.')]);
 
