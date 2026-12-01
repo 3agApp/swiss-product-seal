@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Products\AnalyzeProductDocument;
 use App\Actions\Products\AssessProductDocuments;
 use App\Actions\Products\CreateProductVersion;
 use App\Ai\Agents\SingleDocumentAnalysisAgent;
@@ -442,4 +443,47 @@ test('a reading made against one version is not shown on another holding the sam
 
     $this->get(route('products.edit', ['current_organization' => $organization->slug, 'product' => $product->id]))
         ->assertInertia(fn (Assert $page) => $page->has("documentAnalyses.{$document->id}"));
+});
+
+test('a reading made for a version since deleted is shown on none of the versions left', function () {
+    Queue::fake();
+
+    [$user, $organization, $product, $document] = reviewerWithAnalyzableDocument();
+    $version = app(CreateProductVersion::class)->handle($product, 'v2', $user, $organization);
+
+    $this->actingAs($user);
+
+    startDocumentAnalysis($organization, $version, $document)->assertSessionHasNoErrors();
+
+    $this->delete(route('products.destroy', ['current_organization' => $organization->slug, 'product' => $version->id]))
+        ->assertRedirect();
+
+    expect($document->analyses()->sole()->product_id)->toBeNull();
+
+    $this->get(route('products.edit', ['current_organization' => $organization->slug, 'product' => $product->id]))
+        ->assertInertia(fn (Assert $page) => $page->where('documentAnalyses', []));
+});
+
+test('a run whose version was deleted while it waited fails with a reason', function () {
+    Queue::fake();
+
+    [$user, $organization, $product, $document] = reviewerWithAnalyzableDocument();
+    $version = app(CreateProductVersion::class)->handle($product, 'v2', $user, $organization);
+
+    SingleDocumentAnalysisAgent::fake()->preventStrayPrompts();
+
+    $this->actingAs($user);
+
+    startDocumentAnalysis($organization, $version, $document)->assertSessionHasNoErrors();
+
+    $this->delete(route('products.destroy', ['current_organization' => $organization->slug, 'product' => $version->id]));
+
+    $analysis = $document->analyses()->sole();
+    app(AnalyzeProductDocument::class)->run($analysis);
+
+    expect($analysis->fresh())
+        ->status->toBe(AssessmentStatus::Failed)
+        ->failure_reason->toBe('The version this analysis was asked for has been deleted.');
+
+    SingleDocumentAnalysisAgent::assertNeverPrompted();
 });

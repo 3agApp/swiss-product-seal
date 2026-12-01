@@ -19,9 +19,8 @@ class ProductDocumentAnalysisView
      * Only readings made against this product count. A paper shared between
      * versions is read against the details of the version it was asked for
      * from -- its barcode, its article numbers -- and what that reading
-     * found is about that version, not this one. A reading that remembers
-     * no version was made before papers could be shared, when the paper
-     * had only the one product.
+     * found is about that version, not this one. A reading that names no
+     * product was made for a version since deleted, and belongs to none.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -36,7 +35,7 @@ class ProductDocumentAnalysisView
         $latestIds = ProductDocumentAnalysis::query()
             ->selectRaw('max(id) as id')
             ->whereIn('product_document_id', $documentIds)
-            ->where(fn ($query) => $query->where('product_id', $product->id)->orWhereNull('product_id'))
+            ->where('product_id', $product->id)
             ->groupBy('product_document_id')
             ->pluck('id');
 

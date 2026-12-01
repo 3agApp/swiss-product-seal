@@ -147,6 +147,12 @@ class AnalyzeProductDocument
         $product = $this->productFor($analysis);
         $setting = $organization->aiSetting;
 
+        if ($product === null) {
+            $this->fail($analysis, __('The version this analysis was asked for has been deleted.'));
+
+            return;
+        }
+
         /**
          * Checked again here as well as when the run was asked for: the
          * organization may have withdrawn its agreement or its key, or the
@@ -194,14 +200,15 @@ class AnalyzeProductDocument
 
     /**
      * Get the version the paper is read against: the one it was asked for
-     * from, or, once that version is gone, the first still holding it.
+     * from, or null once that version has been deleted.
+     *
+     * No other version stands in for it. A reading is shown only on the
+     * version it names, so one read against a stand-in would be shown
+     * nowhere -- and what it found would be about the wrong barcode.
      */
-    private function productFor(ProductDocumentAnalysis $analysis): Product
+    private function productFor(ProductDocumentAnalysis $analysis): ?Product
     {
-        $relations = ['brand', 'category', 'template'];
-
-        return $analysis->product()->with($relations)->first()
-            ?? $analysis->document->products()->with($relations)->orderBy('products.id')->firstOrFail();
+        return $analysis->product()->with(['brand', 'category', 'template'])->first();
     }
 
     /**
@@ -245,7 +252,7 @@ class AnalyzeProductDocument
                 'completed_at' => now(),
             ])->save();
 
-            $this->productFor($analysis)->recordEvent(
+            $this->productFor($analysis)?->recordEvent(
                 ProductEventType::DocumentAnalysisCompleted,
                 $analysis->requester,
                 $analysis->organization,

@@ -1196,5 +1196,6 @@
     "New version is called": "La nouvelle version s’appelle",
     "Another version of this product already has this name.": "Une autre version de ce produit porte déjà ce nom.",
     "Name the version this product is now, such as \"v1\" or \"2024\".": "Nommez la version qu’est ce produit aujourd’hui, par exemple « v1 » ou « 2024 ».",
-    "Give this version a name, so it can be told apart from the others.": "Donnez un nom à cette version, pour la distinguer des autres."
+    "Give this version a name, so it can be told apart from the others.": "Donnez un nom à cette version, pour la distinguer des autres.",
+    "The version this analysis was asked for has been deleted.": "La version pour laquelle cette analyse a été demandée a été supprimée."
 }
