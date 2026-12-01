@@ -115,7 +115,9 @@ const en = {
     enlargePicture: 'Enlarge picture',
     openInNewTab: 'Open in a new tab',
     pdfNotShown:
-        'This browser cannot show PDFs here. Open it in a new tab instead.',
+        'This document could not be shown here. Open it in a new tab instead.',
+    pdfLoading: 'Loading the document…',
+    pdfPage: 'Page {page} of {pages}',
     docType_test_report: 'Test report',
     docType_declaration_of_conformity: 'Declaration of conformity',
     docType_manual_or_instructions: 'Manual or instructions',
@@ -242,7 +244,9 @@ const de: Dictionary = {
     enlargePicture: 'Bild vergrössern',
     openInNewTab: 'In neuem Tab öffnen',
     pdfNotShown:
-        'Dieser Browser kann PDFs hier nicht anzeigen. Öffnen Sie es stattdessen in einem neuen Tab.',
+        'Dieses Dokument kann hier nicht angezeigt werden. Öffnen Sie es stattdessen in einem neuen Tab.',
+    pdfLoading: 'Dokument wird geladen…',
+    pdfPage: 'Seite {page} von {pages}',
     docType_test_report: 'Prüfbericht',
     docType_declaration_of_conformity: 'Konformitätserklärung',
     docType_manual_or_instructions: 'Bedienungsanleitung',
@@ -368,7 +372,9 @@ const fr: Dictionary = {
     enlargePicture: 'Agrandir l’image',
     openInNewTab: 'Ouvrir dans un nouvel onglet',
     pdfNotShown:
-        'Ce navigateur ne peut pas afficher les PDF ici. Ouvrez-le plutôt dans un nouvel onglet.',
+        'Ce document ne peut pas être affiché ici. Ouvrez-le plutôt dans un nouvel onglet.',
+    pdfLoading: 'Chargement du document…',
+    pdfPage: 'Page {page} sur {pages}',
     docType_test_report: 'Rapport d’essai',
     docType_declaration_of_conformity: 'Déclaration de conformité',
     docType_manual_or_instructions: 'Mode d’emploi ou instructions',
@@ -492,7 +498,9 @@ const it: Dictionary = {
     enlargePicture: 'Ingrandisci immagine',
     openInNewTab: 'Apri in una nuova scheda',
     pdfNotShown:
-        'Questo browser non può mostrare i PDF qui. Lo apra invece in una nuova scheda.',
+        'Questo documento non può essere mostrato qui. Lo apra invece in una nuova scheda.',
+    pdfLoading: 'Caricamento del documento…',
+    pdfPage: 'Pagina {page} di {pages}',
     docType_test_report: 'Rapporto di prova',
     docType_declaration_of_conformity: 'Dichiarazione di conformità',
     docType_manual_or_instructions: 'Manuale o istruzioni',

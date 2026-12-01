@@ -10,6 +10,7 @@ use App\Models\SupplierConnection;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Pest\Browser\Api\AwaitableWebpage;
+use Tests\Browser\Support\BufferStreamedResponses;
 use Tests\Browser\Support\IgnoreResizeObserverLoopNotices;
 use Tests\TestCase;
 
@@ -29,11 +30,13 @@ pest()->extend(TestCase::class)
     ->in('Feature', 'Browser');
 
 /**
- * The browser's benign "ResizeObserver loop" notice is not a page error.
- * See IgnoreResizeObserverLoopNotices for why.
+ * The browser's benign "ResizeObserver loop" notice is not a page error,
+ * and a file reaches the browser whole. See IgnoreResizeObserverLoopNotices
+ * and BufferStreamedResponses for why.
  */
 pest()->beforeEach(function () {
     app('router')->pushMiddlewareToGroup('web', IgnoreResizeObserverLoopNotices::class);
+    app('router')->pushMiddlewareToGroup('web', BufferStreamedResponses::class);
 })->in('Browser');
 
 /*

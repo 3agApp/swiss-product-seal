@@ -23,7 +23,6 @@ import PublicCompanyCard from '@/components/public-company-card';
 import PublicHeader from '@/components/public-header';
 import PublicPreviewDialog from '@/components/public-preview-dialog';
 import type { PublicPreview } from '@/components/public-preview-dialog';
-import { useIsTouchScreen } from '@/hooks/use-touch-screen';
 import { formatPublicDate, usePublicLocale } from '@/lib/public-i18n';
 import type { PublicLocale, PublicTranslate } from '@/lib/public-i18n';
 import { cn } from '@/lib/utils';
@@ -788,14 +787,6 @@ function DocumentGroup({
     onPreview: (preview: PublicPreview) => void;
     t: PublicTranslate;
 }) {
-    /**
-     * A phone's browser draws a PDF inside a page as a picture of it, which
-     * the reader cannot scroll through, so on a touch screen a PDF is a plain
-     * link to the browser's own viewer. A link rather than a script opening a
-     * tab: the in-app browser a QR scan often lands in ignores the script.
-     */
-    const isTouchScreen = useIsTouchScreen();
-
     return (
         <li
             className="rounded-xl border border-sky-100 bg-sky-50/60 p-4"
@@ -837,36 +828,22 @@ function DocumentGroup({
                                     {humanSize(document.size)}
                                 </p>
                             </div>
-                            {document.kind === 'pdf' && isTouchScreen ? (
-                                <a
-                                    href={document.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    data-test="product-public-document-preview"
-                                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-medium text-sky-700 shadow-sm transition-colors hover:bg-sky-50"
-                                    aria-label={`${t('preview')} ${name}`}
-                                >
-                                    <Eye className="size-3.5" />
-                                    {t('preview')}
-                                </a>
-                            ) : (
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        onPreview({
-                                            kind: document.kind,
-                                            name,
-                                            url: document.url,
-                                        })
-                                    }
-                                    data-test="product-public-document-preview"
-                                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-medium text-sky-700 shadow-sm transition-colors hover:bg-sky-50"
-                                    aria-label={`${t('preview')} ${name}`}
-                                >
-                                    <Eye className="size-3.5" />
-                                    {t('preview')}
-                                </button>
-                            )}
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    onPreview({
+                                        kind: document.kind,
+                                        name,
+                                        url: document.url,
+                                    })
+                                }
+                                data-test="product-public-document-preview"
+                                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-medium text-sky-700 shadow-sm transition-colors hover:bg-sky-50"
+                                aria-label={`${t('preview')} ${name}`}
+                            >
+                                <Eye className="size-3.5" />
+                                {t('preview')}
+                            </button>
                         </li>
                     );
                 })}
