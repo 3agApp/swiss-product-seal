@@ -429,3 +429,21 @@ test('a supplier dashboard scores its own open products', function () {
         ->get(route('dashboard', ['current_organization' => $supplier->slug]))
         ->assertInertia(fn ($page) => $page->where('insights.open', 2));
 });
+
+test('the dashboard names products with their versions', function () {
+    [$user, $distributor] = newOrganizationMember();
+    [, $supplier] = newSupplierMember();
+    $connection = newSupplierConnection($distributor, $supplier);
+
+    $waiting = Product::factory()->for($distributor)->reviewed(ProductReviewStatus::InReview)
+        ->create(['name' => 'Tigerbox Touch', 'version_label' => '2025', 'supplier_connection_id' => $connection->id]);
+    $waiting->recordEvent(ProductEventType::Submitted, $user, $distributor);
+
+    $this
+        ->actingAs($user)
+        ->get(route('dashboard', ['current_organization' => $distributor->slug]))
+        ->assertInertia(fn ($page) => $page
+            ->where('queue.items.0.name', 'Tigerbox Touch · 2025')
+            ->where('activity.0.product.name', 'Tigerbox Touch · 2025'),
+        );
+});

@@ -453,9 +453,14 @@ class ProductController extends Controller
         $previousId = $index === null || $index === 0 ? null : $ids->get($index - 1);
         $nextId = $ids->get($index === null ? 0 : $index + 1);
 
+        /**
+         * Named with their versions, so stepping to the next version of the
+         * same product does not read as staying on this one.
+         */
         $names = Product::query()
             ->whereKey(array_filter([$previousId, $nextId]))
-            ->pluck('name', 'id');
+            ->get(['id', 'name', 'version_label'])
+            ->mapWithKeys(fn (Product $neighbour): array => [$neighbour->id => $neighbour->displayName()]);
 
         $named = fn (?int $id): ?array => $id !== null && $names->has($id)
             ? ['id' => $id, 'name' => (string) $names->get($id)]

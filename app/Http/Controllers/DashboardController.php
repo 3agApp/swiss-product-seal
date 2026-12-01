@@ -143,7 +143,7 @@ class DashboardController extends Controller
                     ->get()
                     ->map(fn (Product $product) => [
                         'id' => $product->id,
-                        'name' => $product->name,
+                        'name' => $product->displayName(),
                         'counterparty' => $this->counterparty($product->supplierConnection, false),
                         'since' => $product->reviewed_at?->toISOString(),
                     ])
@@ -200,7 +200,7 @@ class DashboardController extends Controller
 
         ProductEvent::query()
             ->whereIn('product_id', $visible)
-            ->with(['product:id,name', 'user:id,name'])
+            ->with(['product:id,name,version_label', 'user:id,name'])
             ->latest('id')
             ->limit(self::ACTIVITY_SCAN)
             ->get()
@@ -223,7 +223,7 @@ class DashboardController extends Controller
                 'id' => $run['event']->id,
                 'type' => $run['event']->type->value,
                 'type_label' => $run['event']->type->label(),
-                'product' => ['id' => $run['event']->product->id, 'name' => $run['event']->product->name],
+                'product' => ['id' => $run['event']->product->id, 'name' => $run['event']->product->displayName()],
                 'count' => count($run['products']),
                 'actor' => $run['event']->actorName(),
                 'created_at' => $run['event']->created_at?->toISOString(),
@@ -353,7 +353,7 @@ class DashboardController extends Controller
                 ->get()
                 ->map(fn (Product $product) => [
                     'id' => $product->id,
-                    'name' => $product->name,
+                    'name' => $product->displayName(),
                     'counterparty' => $this->counterparty($product->supplierConnection, $asSupplier),
                     'review_status' => $product->review_status->value,
                     'review_status_label' => $product->review_status->label(),
