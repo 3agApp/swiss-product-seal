@@ -344,3 +344,20 @@ test('a run\'s overview is for its distributor only, and only through its own pr
         ->get(route('products.label-batches.show', ['current_organization' => $organization->slug, 'product' => $other->id, 'label_batch' => $batch->id]))
         ->assertNotFound();
 });
+
+test('the labels of a version name it, on the run page and in the file name', function () {
+    [$user, $organization, , , $product] = tradeWithSerialisedProduct();
+    $product->forceFill(['version_label' => 'v2'])->save();
+
+    $batch = LabelBatch::issue($product, 1, 'Spielwaren Muster AG', null, $user, $organization);
+    $route = ['current_organization' => $organization->slug, 'product' => $product->id, 'label_batch' => $batch->id];
+
+    $this->actingAs($user)
+        ->get(route('products.label-batches.show', $route))
+        ->assertInertia(fn (Assert $page) => $page->where('product.name', 'Magnetic Building Set · v2'));
+
+    $this->actingAs($user)
+        ->get(route('products.label-batches.pdf', $route))
+        ->assertOk()
+        ->assertHeader('Content-Disposition', "inline; filename=magnetic-building-set-v2-labels-{$batch->uuid}.pdf");
+});

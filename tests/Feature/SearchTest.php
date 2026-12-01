@@ -88,3 +88,30 @@ test('a typed underscore or percent sign is matched as itself, not as a wildcard
         ->getJson(route('search', ['current_organization' => $distributor->slug, 'q' => '__']))
         ->assertJsonPath('productsTotal', 0);
 });
+
+test('the versions of a product are found by their version and named with it', function () {
+    [$user, $distributor] = newOrganizationMember();
+    $connection = newSupplierConnection($distributor);
+
+    $numbers = fn (string $suffix): array => [
+        'ean' => '400638133393'.$suffix,
+        'internal_article_number' => 'ART-1'.$suffix,
+        'supplier_article_number' => 'SUP-1'.$suffix,
+        'supplier_connection_id' => $connection->id,
+    ];
+
+    $first = Product::factory()->for($distributor)->create(['name' => 'Tigerbox Touch', 'version_label' => '2024', ...$numbers('1')]);
+    $second = Product::factory()->for($distributor)->create(['name' => 'Tigerbox Touch', 'version_label' => '2025', ...$numbers('2')]);
+
+    $this->actingAs($user)
+        ->getJson(route('search', ['current_organization' => $distributor->slug, 'q' => 'tigerbox']))
+        ->assertJsonPath('productsTotal', 2)
+        ->assertJsonPath('products.0.id', $first->id)
+        ->assertJsonPath('products.0.name', 'Tigerbox Touch · 2024')
+        ->assertJsonPath('products.1.name', 'Tigerbox Touch · 2025');
+
+    $this->actingAs($user)
+        ->getJson(route('search', ['current_organization' => $distributor->slug, 'q' => '2025']))
+        ->assertJsonPath('productsTotal', 1)
+        ->assertJsonPath('products.0.id', $second->id);
+});

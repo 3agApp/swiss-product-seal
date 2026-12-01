@@ -44,3 +44,30 @@ test('a product without a brand keeps both lines for its name', function () {
     expect(stickerCopy('Magnetic Building Set Deluxe 120 Pieces with Storage Box'))
         ->toBe(['brand' => null, 'name' => 'Magnetic Building Set Deluxe 120 Pieces...']);
 });
+
+/**
+ * The brand, name and version a product's stickers would carry.
+ *
+ * @return array{brand: string|null, name: string}
+ */
+function versionedStickerCopy(string $name, string $version, ?string $brand = null): array
+{
+    $product = new Product(['name' => $name, 'version_label' => $version]);
+    $product->setRelation('brand', $brand === null ? null : new Brand(['name' => $brand]));
+
+    $copy = new StickerCopy(Pdf::getDomPDF()->getFontMetrics(), 21 * 72 / 25.4, 5.3);
+
+    return $copy->for($product);
+}
+
+test('a version is printed after the name', function () {
+    expect(versionedStickerCopy('Dinos Set', 'v2', 'Magna-Tiles'))
+        ->toBe(['brand' => 'MAGNA-TILES', 'name' => 'Dinos Set · v2']);
+});
+
+test('a long name is cut to make room for the version, which is never cut', function () {
+    $copy = versionedStickerCopy('Magnetic Building Set Deluxe 120 Pieces with Storage Box', '2025 edition');
+
+    expect($copy['name'])->toEndWith('... · 2025 edition')
+        ->and($copy['name'])->toStartWith('Magnetic Building');
+});

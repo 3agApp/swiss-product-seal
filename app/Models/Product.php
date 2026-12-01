@@ -548,8 +548,8 @@ class Product extends Model
     }
 
     /**
-     * Scope the query to products whose name, barcode or either side's
-     * article number contains the term.
+     * Scope the query to products whose name, version, barcode or either
+     * side's article number contains the term.
      *
      * Both article numbers are searched because the two sides of a trade
      * know the same product by different ones, and each side pastes the
@@ -570,6 +570,7 @@ class Product extends Model
 
         $query->where(fn (Builder $query) => $query
             ->whereRaw("lower(products.name) like lower(?) escape '!'", [$pattern])
+            ->orWhereRaw("lower(products.version_label) like lower(?) escape '!'", [$pattern])
             ->orWhereRaw("lower(products.ean) like lower(?) escape '!'", [$pattern])
             ->orWhereRaw("lower(products.internal_article_number) like lower(?) escape '!'", [$pattern])
             ->orWhereRaw("lower(products.supplier_article_number) like lower(?) escape '!'", [$pattern]));
