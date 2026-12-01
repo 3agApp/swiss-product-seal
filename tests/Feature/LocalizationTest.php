@@ -212,7 +212,7 @@ test('every string the application shows has a translation', function (string $l
      * The public pages read by buyers keep their own dictionary, and the
      * generated and vendored folders hold no strings of ours.
      */
-    $ownDictionary = ['public-i18n.ts', 'products/public.tsx', 'product-unit-check.tsx', 'public-header.tsx', 'public-company-card.tsx', 'public-preview-dialog.tsx', 'turnstile-field.tsx'];
+    $ownDictionary = ['public-i18n.ts', 'products/public.tsx', 'product-unit-check.tsx', 'public-header.tsx', 'public-company-card.tsx', 'public-preview-dialog.tsx', 'public-pdf-viewer.tsx', 'turnstile-field.tsx'];
     $generated = ['/actions/', '/routes/', '/wayfinder/', '/components/ui/'];
 
     foreach (File::allFiles(resource_path('js')) as $file) {
