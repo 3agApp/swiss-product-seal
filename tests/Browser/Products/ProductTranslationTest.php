@@ -66,6 +66,37 @@ test('a buyer who switches the public page to Italian reads the Italian warning'
         ->assertNoJavaScriptErrors();
 });
 
+/**
+ * Picking a language on the login page used to leave a cookie only the
+ * server could change, and the public page's switch then changed nothing
+ * the server read: the safety texts stayed as they were and the page came
+ * back in the old language.
+ */
+test('a buyer who once picked a language in the app switches the public page and it stays switched', function () {
+    [, $organization] = newOrganizationMember();
+    $product = Product::factory()->for($organization)->create([
+        'supplier_connection_id' => newSupplierConnection($organization)->id,
+        'warning_text' => 'Not suitable for children under 3 years.',
+    ]);
+    ProductTranslation::factory()->for($product)->create([
+        'locale' => Locale::Italian,
+        'warning_text' => 'Non adatto a bambini di età inferiore a 3 anni.',
+    ]);
+
+    visit(route('login'))
+        ->click('@language-toggle')
+        ->click('@language-toggle-de')
+        ->assertSee('Bei Ihrem Konto anmelden')
+        ->navigate(route('products.public', $product->uuid))
+        ->assertSelected('@public-locale-toggle', 'de')
+        ->select('@public-locale-toggle', 'it')
+        ->assertSeeIn('@product-safety', 'Non adatto a bambini di età inferiore a 3 anni.')
+        ->refresh()
+        ->assertSelected('@public-locale-toggle', 'it')
+        ->assertSeeIn('@product-safety', 'Non adatto a bambini di età inferiore a 3 anni.')
+        ->assertNoJavaScriptErrors();
+});
+
 test('an outdated translation is confirmed as still right, and a translation the original replaces is warned about', function () {
     [$user, $organization] = newOrganizationMember();
     $product = Product::factory()->for($organization)->create([
