@@ -5,6 +5,7 @@ import {
     DialogDescription,
     DialogTitle,
 } from '@/components/ui/dialog';
+import PublicPdfViewer from '@/components/public-pdf-viewer';
 import type { PublicTranslate } from '@/lib/public-i18n';
 
 /**
@@ -28,7 +29,8 @@ type Props = {
  *
  * A reader holding the packet wants a glance at the certificate or a closer
  * look at the article, not a file in the downloads folder, so the viewer is
- * all there is: the page offers nothing to download.
+ * all there is: the page offers nothing to download. A PDF is drawn page by
+ * page by the page itself, so it scrolls on a phone as it does on a desktop.
  */
 export default function PublicPreviewDialog({ preview, onClose, t }: Props) {
     return (
@@ -62,7 +64,7 @@ export default function PublicPreviewDialog({ preview, onClose, t }: Props) {
                      * shape: a tall certificate and a wide photo both have to
                      * fit without pushing the buttons off a phone's screen.
                      */}
-                    <div className="flex h-[70dvh] items-center justify-center bg-gray-50">
+                    <div className="flex h-[70dvh] items-center justify-center bg-gray-100">
                         {preview.kind === 'image' ? (
                             <img
                                 src={preview.url}
@@ -71,39 +73,12 @@ export default function PublicPreviewDialog({ preview, onClose, t }: Props) {
                                 className="max-h-full max-w-full object-contain p-4"
                             />
                         ) : (
-                            /*
-                             * An object rather than a frame: a browser with no
-                             * PDF viewer -- a phone, often -- shows the
-                             * fallback inside it instead of an empty box.
-                             */
-                            /*
-                             * The fragment asks Chromium's viewer to leave out
-                             * its toolbar, and with it the save and print
-                             * buttons. Best effort: other viewers ignore it.
-                             */
-                            <object
-                                data={`${preview.url}#toolbar=0&navpanes=0`}
-                                type="application/pdf"
-                                aria-label={t('previewOf', {
-                                    name: preview.name,
-                                })}
-                                data-test="public-preview-pdf"
-                                className="size-full"
-                            >
-                                <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-                                    <p className="text-sm text-gray-500">
-                                        {t('pdfNotShown')}
-                                    </p>
-                                    <a
-                                        href={preview.url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-medium text-sky-700 shadow-sm hover:bg-sky-50"
-                                    >
-                                        {t('openInNewTab')}
-                                    </a>
-                                </div>
-                            </object>
+                            <PublicPdfViewer
+                                key={preview.url}
+                                url={preview.url}
+                                label={t('previewOf', { name: preview.name })}
+                                t={t}
+                            />
                         )}
                     </div>
 

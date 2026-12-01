@@ -358,55 +358,69 @@ test('a reader enlarges the product photo on the public page', function () {
         ->assertNoJavaScriptErrors();
 });
 
-test('a reader previews a released PDF on the public page, with nothing to download', function () {
-    Storage::fake(ProductDocument::DISK);
-
-    $product = publishableProduct();
+/**
+ * A released report, as many pages long as asked for, on the disk.
+ */
+function releasedReport(Product $product, int $pages = 1): ProductDocument
+{
     $path = ProductDocument::directoryFor($product).'/report.pdf';
-    Storage::disk(ProductDocument::DISK)->put($path, Pdf::loadHTML('<h1>Test report</h1>')->output());
+    $html = implode('<div style="page-break-before: always"></div>', array_map(
+        fn (int $page): string => "<h1>Test report, page {$page}</h1>",
+        range(1, $pages),
+    ));
 
-    $report = ProductDocument::factory()->for($product)->ofType(ProductDocumentType::TestReport)->create([
+    Storage::disk(ProductDocument::DISK)->put($path, Pdf::loadHTML($html)->output());
+
+    return ProductDocument::factory()->for($product)->ofType(ProductDocumentType::TestReport)->create([
         'name' => 'test-report.pdf',
         'title' => 'EN 71-1 report',
         'path' => $path,
         'mime_type' => 'application/pdf',
         'is_public' => true,
     ]);
+}
+
+test('a reader previews a released PDF on the public page, drawn by the page with nothing to download', function () {
+    Storage::fake(ProductDocument::DISK);
+
+    $product = publishableProduct();
+    releasedReport($product);
 
     visit(route('products.public', ['product' => $product->uuid]))
         ->click('@product-public-document-preview')
         ->assertVisible('@public-preview-dialog')
         ->assertSeeIn('[data-test="public-preview-dialog"] h2', 'EN 71-1 report')
-        ->assertAttribute('@public-preview-pdf', 'data', route('products.public.document', ['product' => $product->uuid, 'document' => $report->id]).'#toolbar=0&navpanes=0')
+        ->assertVisible('[data-test="public-preview-pdf-page"][data-drawn="true"]')
+        ->assertAttribute('@public-preview-pdf-page', 'aria-label', 'Page 1 of 1')
+        ->assertMissing('object')
         ->assertMissing('@public-preview-download')
         ->assertNoJavaScriptErrors();
 });
 
 /**
- * A phone's browser draws a PDF inside a page as a still picture the reader
- * cannot scroll, so on a touch screen it opens in the browser's own viewer.
+ * A phone's browser shows a PDF inside a page as a still picture of its
+ * first page, so the page draws it itself: every page, in a viewer the
+ * reader scrolls through without leaving the page.
  */
-test('a reader on a phone opens a released PDF in the browser viewer, where it scrolls', function () {
+test('a reader on a phone scrolls through every page of a released PDF inside the page', function () {
     Storage::fake(ProductDocument::DISK);
 
     $product = publishableProduct();
-    $path = ProductDocument::directoryFor($product).'/report.pdf';
-    Storage::disk(ProductDocument::DISK)->put($path, Pdf::loadHTML('<h1>Test report</h1>')->output());
+    releasedReport($product, pages: 3);
 
-    $report = ProductDocument::factory()->for($product)->ofType(ProductDocumentType::TestReport)->create([
-        'name' => 'test-report.pdf',
-        'path' => $path,
-        'mime_type' => 'application/pdf',
-        'is_public' => true,
-    ]);
-
-    visit(route('products.public', ['product' => $product->uuid]))
+    $page = visit(route('products.public', ['product' => $product->uuid]))
         ->on()->mobile()
-        ->assertAttribute('@product-public-document-preview', 'href', route('products.public.document', ['product' => $product->uuid, 'document' => $report->id]))
-        ->assertAttribute('@product-public-document-preview', 'target', '_blank')
         ->click('@product-public-document-preview')
-        ->assertMissing('@public-preview-dialog')
+        ->assertVisible('@public-preview-dialog')
+        ->assertVisible('[data-test="public-preview-pdf-page"][aria-label="Page 1 of 3"][data-drawn="true"]')
+        ->assertCount('@public-preview-pdf-page', 3);
+
+    $page->script("document.querySelector('[data-test=\"public-preview-pdf\"]').scrollTop = 1e6");
+
+    $page->assertVisible('[data-test="public-preview-pdf-page"][aria-label="Page 3 of 3"][data-drawn="true"]')
         ->assertNoJavaScriptErrors();
+
+    expect($page->script("document.querySelector('[data-test=\"public-preview-pdf\"]').scrollTop"))->toBeGreaterThan(0);
 });
 
 test('a scanned certificate released as a picture opens in the image viewer', function () {
