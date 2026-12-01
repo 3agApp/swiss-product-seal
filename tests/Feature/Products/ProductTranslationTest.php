@@ -8,6 +8,7 @@ use App\Enums\Locale;
 use App\Enums\OrganizationRole;
 use App\Enums\ProductEventType;
 use App\Enums\TranslationSource;
+use App\Http\Middleware\SetPublicLocale;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductTranslation;
@@ -296,6 +297,37 @@ test('a buyer reads the safety texts in their language, and the original where n
             ->where('safety.warning_text', 'Nicht für Kinder unter 3 Jahren geeignet. Kleinteile.'),
         );
 });
+
+test('a buyer switching language is answered in it and the browser keeps it, whatever it held before', function () {
+    [, , $product] = productWithGermanWarning();
+    ProductTranslation::factory()->for($product)->create([
+        'locale' => Locale::French,
+        'warning_text' => 'Ne convient pas aux enfants de moins de 3 ans. Petites pièces.',
+    ]);
+
+    $response = $this->withUnencryptedCookie(SetPublicLocale::COOKIE, 'en')
+        ->withHeader(SetPublicLocale::HEADER, 'fr')
+        ->get(route('products.public', $product->uuid))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('locale', 'fr')
+            ->where('safety.warning_text', 'Ne convient pas aux enfants de moins de 3 ans. Petites pièces.'),
+        )
+        ->assertCookie(SetPublicLocale::COOKIE, 'fr', encrypted: false);
+
+    expect($response->getCookie(SetPublicLocale::COOKIE, decrypt: false)->isHttpOnly())->toBeFalse();
+});
+
+test('a buyer who never picked a language reads the page in the one their browser asks for', function (string $acceptLanguage, string $locale) {
+    [, , $product] = productWithGermanWarning();
+
+    $this->withHeader('Accept-Language', $acceptLanguage)
+        ->get(route('products.public', $product->uuid))
+        ->assertInertia(fn (Assert $page) => $page->where('locale', $locale))
+        ->assertCookieMissing(SetPublicLocale::COOKIE);
+})->with([
+    'Swiss French' => ['fr-CH, fr;q=0.9, en;q=0.8', 'fr'],
+    'a language the page does not speak' => ['ja-JP, ja;q=0.9', 'en'],
+]);
 
 test('the AI check is given the translated safety texts too', function () {
     DocumentAssessmentAgent::fake();

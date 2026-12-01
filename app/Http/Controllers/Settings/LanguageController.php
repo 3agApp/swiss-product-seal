@@ -4,10 +4,9 @@ namespace App\Http\Controllers\Settings;
 
 use App\Enums\Locale;
 use App\Http\Controllers\Controller;
-use App\Http\Middleware\SetLocale;
+use App\Http\Middleware\SetPublicLocale;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cookie;
 use Illuminate\Validation\Rule;
 
 /**
@@ -40,7 +39,7 @@ class LanguageController extends Controller
         $applies = $locale ?? ($user !== null ? Locale::from($user->preferredLocale()) : null);
 
         if ($applies !== null) {
-            Cookie::queue(SetLocale::COOKIE, $applies->value, 60 * 24 * 365);
+            SetPublicLocale::remember($applies);
         }
 
         return back();

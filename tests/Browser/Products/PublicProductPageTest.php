@@ -382,6 +382,33 @@ test('a reader previews a released PDF on the public page, with nothing to downl
         ->assertNoJavaScriptErrors();
 });
 
+/**
+ * A phone's browser draws a PDF inside a page as a still picture the reader
+ * cannot scroll, so on a touch screen it opens in the browser's own viewer.
+ */
+test('a reader on a phone opens a released PDF in the browser viewer, where it scrolls', function () {
+    Storage::fake(ProductDocument::DISK);
+
+    $product = publishableProduct();
+    $path = ProductDocument::directoryFor($product).'/report.pdf';
+    Storage::disk(ProductDocument::DISK)->put($path, Pdf::loadHTML('<h1>Test report</h1>')->output());
+
+    $report = ProductDocument::factory()->for($product)->ofType(ProductDocumentType::TestReport)->create([
+        'name' => 'test-report.pdf',
+        'path' => $path,
+        'mime_type' => 'application/pdf',
+        'is_public' => true,
+    ]);
+
+    visit(route('products.public', ['product' => $product->uuid]))
+        ->on()->mobile()
+        ->assertAttribute('@product-public-document-preview', 'href', route('products.public.document', ['product' => $product->uuid, 'document' => $report->id]))
+        ->assertAttribute('@product-public-document-preview', 'target', '_blank')
+        ->click('@product-public-document-preview')
+        ->assertMissing('@public-preview-dialog')
+        ->assertNoJavaScriptErrors();
+});
+
 test('a scanned certificate released as a picture opens in the image viewer', function () {
     Storage::fake(ProductDocument::DISK);
 

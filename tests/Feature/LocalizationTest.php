@@ -90,11 +90,13 @@ test('a member goes back to following the organization and the browser follows i
     expect($user->fresh()->locale)->toBeNull();
 });
 
-test('a guest switches language without an account', function () {
-    $this
+test('a guest switches language without an account, in a cookie the public page can change again', function () {
+    $response = $this
         ->patch(route('language.update'), ['locale' => 'de'])
         ->assertRedirect()
         ->assertCookie(SetLocale::COOKIE, 'de', encrypted: false);
+
+    expect($response->getCookie(SetLocale::COOKIE, decrypt: false)->isHttpOnly())->toBeFalse();
 });
 
 test('only the languages the app speaks can be chosen', function () {
