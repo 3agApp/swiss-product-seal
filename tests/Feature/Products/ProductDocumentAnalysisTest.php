@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Products\AssessProductDocuments;
+use App\Actions\Products\CreateProductVersion;
 use App\Ai\Agents\SingleDocumentAnalysisAgent;
 use App\Enums\AiProvider;
 use App\Enums\AssessmentOverall;
@@ -20,6 +21,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Ai\Files\StoredDocument;
 use Laravel\Ai\Prompts\AgentPrompt;
 
@@ -403,4 +405,41 @@ test('a reading that already finished is left alone when the worker reports a fa
     (new RunProductDocumentAnalysis($analysis))->failed(new RuntimeException('Late'));
 
     expect($analysis->fresh()->status)->toBe(AssessmentStatus::Completed);
+});
+
+test('a shared paper is read against the version it was asked for from', function () {
+    [$user, $organization, $product, $document] = reviewerWithAnalyzableDocument();
+
+    $version = app(CreateProductVersion::class)->handle($product, 'v2', $user, $organization);
+    $version->forceFill(['ean' => '7610000000002'])->save();
+
+    SingleDocumentAnalysisAgent::fake([documentAnalysisAnswer()])->preventStrayPrompts();
+
+    $this->actingAs($user);
+
+    startDocumentAnalysis($organization, $version, $document)->assertSessionHasNoErrors();
+
+    expect($document->analyses()->sole()->product_id)->toBe($version->id)
+        ->and($version->events()->where('type', ProductEventType::DocumentAnalysisCompleted)->exists())->toBeTrue()
+        ->and($product->events()->where('type', ProductEventType::DocumentAnalysisRequested)->exists())->toBeFalse();
+
+    SingleDocumentAnalysisAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->contains('7610000000002')
+        && $prompt->contains('Version: v2'));
+});
+
+test('a reading made against one version is not shown on another holding the same paper', function () {
+    Queue::fake();
+
+    [$user, $organization, $product, $document] = reviewerWithAnalyzableDocument();
+    $version = app(CreateProductVersion::class)->handle($product, 'v2', $user, $organization);
+
+    $this->actingAs($user);
+
+    startDocumentAnalysis($organization, $product, $document)->assertSessionHasNoErrors();
+
+    $this->get(route('products.edit', ['current_organization' => $organization->slug, 'product' => $version->id]))
+        ->assertInertia(fn (Assert $page) => $page->where('documentAnalyses', []));
+
+    $this->get(route('products.edit', ['current_organization' => $organization->slug, 'product' => $product->id]))
+        ->assertInertia(fn (Assert $page) => $page->has("documentAnalyses.{$document->id}"));
 });

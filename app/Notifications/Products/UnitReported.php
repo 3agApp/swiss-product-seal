@@ -50,7 +50,7 @@ class UnitReported extends Notification implements ShouldQueue
         $batch = $this->unit->batch;
 
         $replacements = [
-            'productName' => $product->name,
+            'productName' => $product->displayName(),
             'serial' => $this->unit->formattedSerial(),
             'issuedFor' => $batch->issued_for,
         ];

@@ -12,6 +12,7 @@ use App\Enums\ProductDocumentType;
 use App\Enums\ProductEventType;
 use App\Jobs\RunProductDocumentAnalysis;
 use App\Models\Organization;
+use App\Models\Product;
 use App\Models\ProductDocument;
 use App\Models\ProductDocumentAnalysis;
 use App\Models\User;
@@ -72,7 +73,7 @@ class AnalyzeProductDocument
      *
      * @throws ValidationException when the paper cannot be read, the organization cannot run one, or one is already going.
      */
-    public function start(ProductDocument $document, User $actor, Organization $organization): ProductDocumentAnalysis
+    public function start(Product $product, ProductDocument $document, User $actor, Organization $organization): ProductDocumentAnalysis
     {
         $reason = AssessProductDocuments::unavailableReason($organization) ?? $this->unreadableReason($document);
 
@@ -82,7 +83,7 @@ class AnalyzeProductDocument
 
         $setting = $organization->aiSetting;
 
-        $analysis = DB::transaction(function () use ($document, $actor, $organization, $setting): ?ProductDocumentAnalysis {
+        $analysis = DB::transaction(function () use ($product, $document, $actor, $organization, $setting): ?ProductDocumentAnalysis {
             /**
              * Locked so two reviewers pressing the button together get one
              * run between them rather than two bills.
@@ -104,6 +105,7 @@ class AnalyzeProductDocument
             }
 
             $analysis = $document->analyses()->create([
+                'product_id' => $product->id,
                 'organization_id' => $organization->id,
                 'requested_by' => $actor->id,
                 'status' => AssessmentStatus::Queued,
@@ -112,7 +114,7 @@ class AnalyzeProductDocument
                 'prompt_version' => SingleDocumentAnalysisAgent::PROMPT_VERSION,
             ]);
 
-            $document->product->recordEvent(ProductEventType::DocumentAnalysisRequested, $actor, $organization, note: $document->name);
+            $product->recordEvent(ProductEventType::DocumentAnalysisRequested, $actor, $organization, note: $document->name);
 
             return $analysis;
         });
@@ -142,7 +144,7 @@ class AnalyzeProductDocument
 
         $organization = $analysis->organization;
         $document = $analysis->document;
-        $product = $document->product()->with(['brand', 'category', 'template'])->firstOrFail();
+        $product = $this->productFor($analysis);
         $setting = $organization->aiSetting;
 
         /**
@@ -191,6 +193,18 @@ class AnalyzeProductDocument
     }
 
     /**
+     * Get the version the paper is read against: the one it was asked for
+     * from, or, once that version is gone, the first still holding it.
+     */
+    private function productFor(ProductDocumentAnalysis $analysis): Product
+    {
+        $relations = ['brand', 'category', 'template'];
+
+        return $analysis->product()->with($relations)->first()
+            ?? $analysis->document->products()->with($relations)->orderBy('products.id')->firstOrFail();
+    }
+
+    /**
      * Mark the run as failed, with a reason a reviewer can act on.
      */
     public function fail(ProductDocumentAnalysis $analysis, string $reason): void
@@ -231,7 +245,7 @@ class AnalyzeProductDocument
                 'completed_at' => now(),
             ])->save();
 
-            $document->product->recordEvent(
+            $this->productFor($analysis)->recordEvent(
                 ProductEventType::DocumentAnalysisCompleted,
                 $analysis->requester,
                 $analysis->organization,

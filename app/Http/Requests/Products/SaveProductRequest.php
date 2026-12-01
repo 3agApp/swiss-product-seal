@@ -71,6 +71,7 @@ class SaveProductRequest extends FormRequest
 
         $rules = [
             'name' => ['required', 'string', 'max:255'],
+            'version_label' => ['nullable', 'string', 'max:100'],
             'brand_id' => ['nullable', 'integer', $this->underTheChosenSupplier()],
             'product_category_id' => ['required', 'integer', $this->ownedByTheProductOwner('product_categories')],
             'product_template_id' => ['required', 'integer', $this->underTheChosenCategory()],

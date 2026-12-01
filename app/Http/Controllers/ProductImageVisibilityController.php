@@ -7,6 +7,7 @@ use App\Enums\ProductEventType;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductDocument;
+use App\Support\SharedDocument;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -40,15 +41,25 @@ class ProductImageVisibilityController extends Controller
                 ->where('is_public', ! $isPublic)
                 ->get();
 
-            $images->each(function (ProductDocument $image) use ($product, $isPublic, $request, $currentOrganization) {
+            $images->each(function (ProductDocument $image) use ($isPublic, $request, $currentOrganization) {
+                /**
+                 * A photo shared between versions shows or hides on every
+                 * version's page at once, so every one of them hears about
+                 * it -- and it only changes for someone who may publish on
+                 * all of them.
+                 */
+                $versions = SharedDocument::versionsAllowing($image, 'publishDocuments');
+
                 $image->forceFill(['is_public' => $isPublic])->save();
 
-                $product->recordEvent(
-                    $isPublic ? ProductEventType::DocumentPublished : ProductEventType::DocumentUnpublished,
-                    $request->user(),
-                    $currentOrganization,
-                    note: $image->name,
-                );
+                foreach ($versions as $version) {
+                    $version->recordEvent(
+                        $isPublic ? ProductEventType::DocumentPublished : ProductEventType::DocumentUnpublished,
+                        $request->user(),
+                        $currentOrganization,
+                        note: $image->name,
+                    );
+                }
             });
 
             return $images->count();

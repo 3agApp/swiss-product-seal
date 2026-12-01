@@ -51,7 +51,7 @@ class ProductSubmittedForReview extends Notification implements ShouldQueue
         $replacements = [
             'submitterName' => $this->submitterName,
             'supplierName' => $this->supplier->name,
-            'productName' => $this->product->name,
+            'productName' => $this->product->displayName(),
         ];
 
         $mail = (new MailMessage)

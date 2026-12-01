@@ -502,6 +502,14 @@ export default function ProductsIndex({
                                             >
                                                 {product.name}
                                             </Link>
+                                            {product.version_label ? (
+                                                <span
+                                                    className="text-muted-foreground ml-1.5"
+                                                    data-test="product-version-label"
+                                                >
+                                                    · {product.version_label}
+                                                </span>
+                                            ) : null}
                                             {!product.is_active ? (
                                                 <Badge
                                                     variant="outline"

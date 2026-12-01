@@ -255,7 +255,7 @@ class DashboardController extends Controller
 
         $this->visibleProducts($organization, $asSupplier)
             ->whereIn('products.review_status', [ProductReviewStatus::Draft, ProductReviewStatus::ChangesRequested])
-            ->with(['template', 'documents:id,product_id,type'])
+            ->with(['template', 'documents:product_documents.id,product_documents.type'])
             ->select('products.*')
             ->lazyById(200, 'products.id', 'id')
             ->each(function (Product $product) use (&$open, &$ready, &$scoreTotal, &$missing) {
@@ -348,7 +348,7 @@ class DashboardController extends Controller
         return [
             'total' => (clone $queue)->count(),
             'items' => $queue
-                ->with(['template', 'documents:id,product_id,type', 'supplierConnection.supplierOrganization', 'supplierConnection.distributorOrganization'])
+                ->with(['template', 'documents:product_documents.id,product_documents.type', 'supplierConnection.supplierOrganization', 'supplierConnection.distributorOrganization'])
                 ->limit(5)
                 ->get()
                 ->map(fn (Product $product) => [

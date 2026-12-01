@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Products\CreateProductVersion;
 use App\Models\LabelBatch;
 use App\Models\Product;
 use App\Models\ProductUnit;
@@ -222,6 +223,57 @@ test('a serial issued for another product is not recognised on this one', functi
     expect($unit->checks()->count())->toBe(0);
 });
 
+test('a code from another version of the product is genuine, and leads to that version\'s page', function () {
+    $unit = aPacket();
+    $owner = User::factory()->create();
+    $first = $unit->product;
+    $first->forceFill(['version_label' => '2025'])->save();
+
+    $earlier = app(CreateProductVersion::class)->handle($first, '2024', $owner, $first->organization);
+
+    $this->from($earlier->publicUrl());
+
+    checkPacket($unit, on: $earlier)->assertRedirect($unit->url());
+
+    $this->get($first->publicUrl())
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('checkResult.status', 'first_check')
+            ->where('checkResult.otherVersion', '2025'));
+
+    $this->get($earlier->publicUrl())
+        ->assertInertia(fn (Assert $page) => $page->where('checkResult', null));
+
+    expect($unit->checks()->count())->toBe(1);
+});
+
+test('a code checked on its own version\'s page carries no note about another version', function () {
+    $unit = aPacket();
+
+    checkPacket($unit);
+
+    $this->get($unit->product->publicUrl())
+        ->assertInertia(fn (Assert $page) => $page->where('checkResult.otherVersion', null));
+});
+
+test('a version without serials of its own still offers a check, for the codes of its other versions', function () {
+    $unit = aPacket();
+    $version = app(CreateProductVersion::class)->handle($unit->product, 'v2', User::factory()->create(), $unit->product->organization);
+
+    $this->get($version->publicUrl())
+        ->assertInertia(fn (Assert $page) => $page->where('checkable', true));
+});
+
+test('the report mail names the version of the packet', function () {
+    $unit = aPacket();
+    $unit->product->forceFill(['version_label' => 'Rev. C'])->save();
+    $check = $unit->checks()->create(['device_hash' => str_repeat('a', 64)]);
+    $report = $unit->reports()->create(['product_unit_check_id' => $check->id]);
+
+    $mail = (new UnitReported($report, $unit->load('product.organization', 'batch')))->toMail($unit->product->organization);
+
+    expect($mail->subject)->toContain('Magnetic Building Set · Rev. C');
+});
+
 test('a result is only ever shown on the page of the product it was checked on', function () {
     $unit = aPacket();
     $other = aPacket();
@@ -347,34 +399,15 @@ test('the packet page says nothing more about the trade than the plain page', fu
             ->missing('unit'));
 });
 
-test('the check page sends a typed serial to its packet\'s page', function () {
-    $unit = aPacket();
-
-    $this->get(route('check'))
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->component('check'));
-
-    $this->post(route('check.store'), ['serial' => strtolower($unit->serial)])
-        ->assertRedirect($unit->url());
-
-    expect($unit->checks()->count())->toBe(0);
-});
-
-test('the check page warns about a serial nobody issued', function () {
-    aPacket();
-
-    $this->post(route('check.store'), ['serial' => 'ZZZZ-ZZZZ-ZZZZ'])
-        ->assertSessionHasErrors(['serial' => 'This code is not registered. The product may not be genuine.']);
-});
-
 test('serials cannot be tried faster than a person types', function () {
     $unit = aPacket();
+    $check = route('products.public.check', ['product' => $unit->product->uuid]);
 
     foreach (range(1, 30) as $attempt) {
-        $this->post(route('check.store'), ['serial' => 'ZZZZ-ZZZZ-ZZZZ']);
+        $this->post($check, ['serial' => 'ZZZZ-ZZZZ-ZZZZ']);
     }
 
-    $this->post(route('check.store'), ['serial' => $unit->serial])->assertTooManyRequests();
+    $this->post($check, ['serial' => $unit->serial])->assertTooManyRequests();
 });
 
 test('the plain page offers a check only for a product whose packets carry serials', function () {

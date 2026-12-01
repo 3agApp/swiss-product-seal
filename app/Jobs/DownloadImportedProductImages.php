@@ -117,6 +117,7 @@ class DownloadImportedProductImages implements ShouldQueue
         try {
             DB::transaction(function () use ($url, $name, $path, $mimeType, $body) {
                 $this->product->documents()->create([
+                    'product_id' => $this->product->id,
                     'type' => ProductDocumentType::ProductImage,
                     'name' => $name,
                     'path' => $path,

@@ -11,6 +11,7 @@ use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductDocument;
 use App\Support\HeicImage;
+use App\Support\SharedDocument;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -52,6 +53,17 @@ class ProductDocumentController extends Controller
     {
         Gate::authorize('update', $product);
 
+        /**
+         * The other versions the papers go on as well, each one checked the
+         * same way as this one: whoever may not edit a version may not file
+         * papers against it from next door either.
+         */
+        $alsoFor = Product::query()->whereKey($request->alsoLinkTo())->orderBy('id')->get();
+
+        foreach ($alsoFor as $version) {
+            Gate::authorize('update', $version);
+        }
+
         $rows = [];
 
         try {
@@ -59,6 +71,7 @@ class ProductDocumentController extends Controller
                 $file = $document['file'];
 
                 $rows[] = [
+                    'product_id' => $product->id,
                     'type' => $document['type'],
                     'title' => $document['title'],
                     'uploaded_by' => $request->user()->id,
@@ -66,8 +79,12 @@ class ProductDocumentController extends Controller
                 ];
             }
 
-            DB::transaction(function () use ($product, $rows, $request, $currentOrganization) {
-                $product->documents()->createMany($rows);
+            DB::transaction(function () use ($product, $alsoFor, $rows, $request, $currentOrganization) {
+                $documents = $product->documents()->createMany($rows);
+
+                foreach ($alsoFor as $version) {
+                    $version->documents()->attach(array_map(fn (ProductDocument $document): int => $document->id, $documents));
+                }
 
                 /**
                  * One line of history per paper rather than one for the
@@ -75,13 +92,15 @@ class ProductDocumentController extends Controller
                  * time, and "who filed this certificate" is the question
                  * the history gets asked.
                  */
-                foreach ($rows as $row) {
-                    $product->recordEvent(
-                        ProductEventType::DocumentUploaded,
-                        $request->user(),
-                        $currentOrganization,
-                        changes: ['document' => ['from' => null, 'to' => $row['name']]],
-                    );
+                foreach ([$product, ...$alsoFor] as $version) {
+                    foreach ($rows as $row) {
+                        $version->recordEvent(
+                            ProductEventType::DocumentUploaded,
+                            $request->user(),
+                            $currentOrganization,
+                            changes: ['document' => ['from' => null, 'to' => $row['name']]],
+                        );
+                    }
                 }
             });
         } catch (Throwable $exception) {
@@ -101,7 +120,9 @@ class ProductDocumentController extends Controller
          * product the supplier had already offered up the same way editing
          * a field does.
          */
-        $this->review->withdrawAfterEdit($product, $request->user(), $currentOrganization);
+        foreach ([$product, ...$alsoFor] as $version) {
+            $this->review->withdrawAfterEdit($version, $request->user(), $currentOrganization);
+        }
 
         Inertia::flash('toast', [
             'type' => 'success',
@@ -206,17 +227,20 @@ class ProductDocumentController extends Controller
         $title = filled($validated['title'] ?? null) ? trim((string) $validated['title']) : null;
 
         if ($document->title !== $title) {
+            $versions = SharedDocument::versionsAllowing($document, 'update');
             $previous = $document->title;
 
             $document->update(['title' => $title]);
 
-            $product->recordEvent(
-                ProductEventType::DocumentRenamed,
-                $request->user(),
-                $currentOrganization,
-                note: $document->name,
-                changes: ['document_title' => ['from' => $previous, 'to' => $title]],
-            );
+            foreach ($versions as $version) {
+                $version->recordEvent(
+                    ProductEventType::DocumentRenamed,
+                    $request->user(),
+                    $currentOrganization,
+                    note: $document->name,
+                    changes: ['document_title' => ['from' => $previous, 'to' => $title]],
+                );
+            }
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Document title saved.')]);
@@ -225,22 +249,30 @@ class ProductDocumentController extends Controller
     }
 
     /**
-     * Remove the document, and the file with it.
+     * Remove the document, and the file with it, from every version that
+     * holds it.
+     *
+     * Taking a shared paper off one version only is the links' business:
+     * see ProductDocumentLinkController::destroy().
      */
     public function destroy(Request $request, Organization $currentOrganization, Product $product, ProductDocument $document): RedirectResponse
     {
         Gate::authorize('update', $product);
 
+        $versions = SharedDocument::versionsAllowing($document, 'update');
+
         $document->delete();
 
-        $product->recordEvent(
-            ProductEventType::DocumentRemoved,
-            $request->user(),
-            $currentOrganization,
-            changes: ['document' => ['from' => $document->name, 'to' => null]],
-        );
+        foreach ($versions as $version) {
+            $version->recordEvent(
+                ProductEventType::DocumentRemoved,
+                $request->user(),
+                $currentOrganization,
+                changes: ['document' => ['from' => $document->name, 'to' => null]],
+            );
 
-        $this->review->withdrawAfterEdit($product, $request->user(), $currentOrganization);
+            $this->review->withdrawAfterEdit($version, $request->user(), $currentOrganization);
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Document deleted.')]);
 

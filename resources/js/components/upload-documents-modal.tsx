@@ -3,6 +3,7 @@ import { FileText, Sparkles, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -23,7 +24,11 @@ import { formatFileSize } from '@/lib/format';
 import { t, tc, tn } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { store, suggest } from '@/routes/products/documents';
-import type { ProductDocumentType, ProductDocumentTypeOption } from '@/types';
+import type {
+    ProductDocumentType,
+    ProductDocumentTypeOption,
+    ProductVersion,
+} from '@/types';
 
 /**
  * The most files the endpoint accepts in one go, mirroring
@@ -89,6 +94,11 @@ type Props = {
     presetType?: ProductDocumentType | null;
     /** Files dropped on the page before the dialog opened, taken at once. */
     initialFiles?: File[];
+    /**
+     * The product's other versions, which the same files can be filed
+     * against in the same go.
+     */
+    otherVersions?: ProductVersion[];
     open: boolean;
     onOpenChange: (open: boolean) => void;
 };
@@ -155,10 +165,12 @@ export default function UploadDocumentsModal({
     canGuessKinds,
     presetType = null,
     initialFiles = [],
+    otherVersions = [],
     open,
     onOpenChange,
 }: Props) {
     const [pending, setPending] = useState<PendingFile[]>([]);
+    const [alsoLinkTo, setAlsoLinkTo] = useState<number[]>([]);
     const [dragging, setDragging] = useState(false);
     const [processing, setProcessing] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
@@ -178,6 +190,7 @@ export default function UploadDocumentsModal({
         }
 
         setPending([]);
+        setAlsoLinkTo([]);
         setErrors({});
         setNotice(null);
         setAsked(false);
@@ -395,6 +408,7 @@ export default function UploadDocumentsModal({
                     type,
                     title: title.trim(),
                 })),
+                also_link_to: alsoLinkTo,
             },
             {
                 forceFormData: true,
@@ -697,6 +711,55 @@ export default function UploadDocumentsModal({
                         </>
                     ) : null}
                 </div>
+
+                {otherVersions.length > 0 && pending.length > 0 ? (
+                    <fieldset
+                        className="grid gap-2 rounded-lg border p-3"
+                        data-test="upload-also-link-to"
+                    >
+                        <legend className="px-1 text-sm font-medium">
+                            {t('Also add to these versions')}
+                        </legend>
+                        <p className="text-muted-foreground text-xs">
+                            {t(
+                                'The same file is shared, not copied: renaming or deleting it changes it for every version it is added to.',
+                            )}
+                        </p>
+                        <div className="flex flex-wrap gap-x-5 gap-y-2">
+                            {otherVersions.map((version) => (
+                                <label
+                                    key={version.id}
+                                    className="flex items-center gap-2 text-sm"
+                                >
+                                    <Checkbox
+                                        data-test={`upload-also-link-to-${version.id}`}
+                                        checked={alsoLinkTo.includes(
+                                            version.id,
+                                        )}
+                                        onCheckedChange={(checked) =>
+                                            setAlsoLinkTo((current) =>
+                                                checked === true
+                                                    ? [...current, version.id]
+                                                    : current.filter(
+                                                          (id) =>
+                                                              id !== version.id,
+                                                      ),
+                                            )
+                                        }
+                                    />
+                                    {version.label}
+                                </label>
+                            ))}
+                        </div>
+                        <InputError
+                            message={
+                                Object.entries(errors).find(([key]) =>
+                                    key.startsWith('also_link_to'),
+                                )?.[1]
+                            }
+                        />
+                    </fieldset>
+                ) : null}
 
                 <DialogFooter className="gap-2">
                     <Button

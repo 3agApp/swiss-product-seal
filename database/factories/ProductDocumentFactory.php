@@ -46,6 +46,21 @@ class ProductDocumentFactory extends Factory
     }
 
     /**
+     * Configure the model factory.
+     *
+     * A paper made for a product is filed against it, the way an upload
+     * would file it, so the product's documents list it.
+     */
+    public function configure(): static
+    {
+        return $this->afterCreating(function (ProductDocument $document): void {
+            if ($document->product_id !== null) {
+                $document->products()->syncWithoutDetaching([$document->product_id]);
+            }
+        });
+    }
+
+    /**
      * Indicate the kind of document this is.
      */
     public function ofType(ProductDocumentType $type): static

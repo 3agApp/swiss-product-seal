@@ -30,6 +30,7 @@ import { edit as editOrganization } from '@/routes/organizations';
 
 type FieldName =
     | 'name'
+    | 'version_label'
     | 'brand_id'
     | 'ean'
     | 'internal_article_number'
@@ -73,6 +74,11 @@ type Props = {
     countryRestrictions?: Record<number, CountryRestriction>;
     /** Whether the person looking is the supplier, who can change the list. */
     viewerIsSupplier?: boolean;
+    /**
+     * Whether the product is one of several versions, which is when it is
+     * named beside the product name.
+     */
+    hasVersions?: boolean;
 };
 
 /**
@@ -157,6 +163,7 @@ export default function ProductFormFields({
     idPrefix = 'product',
     countryRestrictions = {},
     viewerIsSupplier = false,
+    hasVersions = false,
 }: Props) {
     const countryRestriction =
         countryRestrictions[supplierConnectionId] ?? null;
@@ -231,18 +238,45 @@ export default function ProductFormFields({
 
     return (
         <div className="grid gap-4">
-            <div className="grid gap-2">
-                <Label htmlFor={`${idPrefix}-name`}>{t('Product name')}</Label>
-                <Input
-                    id={`${idPrefix}-name`}
-                    name="name"
-                    data-test="product-name"
-                    defaultValue={product?.name ?? ''}
-                    placeholder={t('Organic oat milk 1L')}
-                    disabled={disabled}
-                    required
-                />
-                <InputError message={errors.name} />
+            <div
+                className={cn(
+                    'grid gap-4',
+                    hasVersions && 'sm:grid-cols-[minmax(0,1fr)_12rem]',
+                )}
+            >
+                <div className="grid content-start gap-2">
+                    <Label htmlFor={`${idPrefix}-name`}>
+                        {t('Product name')}
+                    </Label>
+                    <Input
+                        id={`${idPrefix}-name`}
+                        name="name"
+                        data-test="product-name"
+                        defaultValue={product?.name ?? ''}
+                        placeholder={t('Organic oat milk 1L')}
+                        disabled={disabled}
+                        required
+                    />
+                    <InputError message={errors.name} />
+                </div>
+
+                {hasVersions ? (
+                    <div className="grid content-start gap-2">
+                        <Label htmlFor={`${idPrefix}-version-label`}>
+                            {t('Version')}
+                        </Label>
+                        <Input
+                            id={`${idPrefix}-version-label`}
+                            name="version_label"
+                            data-test="product-version-label"
+                            defaultValue={product?.version_label ?? ''}
+                            placeholder={t('v2 (2025)')}
+                            maxLength={100}
+                            disabled={disabled}
+                        />
+                        <InputError message={errors.version_label} />
+                    </div>
+                ) : null}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">

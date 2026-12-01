@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Storage;
@@ -20,12 +21,16 @@ use Illuminate\Support\Facades\Storage;
  * A paper filed against a product: a test report, a declaration of
  * conformity, a manual, an image of the packaging.
  *
+ * One paper may be filed against several versions of a product -- the
+ * links say which -- so renaming, publishing or deleting it changes it for
+ * every one of them.
+ *
  * The row records where the file is and what it was called; the file itself
  * sits on the private disk and is only ever handed over through an
  * authorized download.
  *
  * @property int $id
- * @property int $product_id
+ * @property int|null $product_id
  * @property int|null $uploaded_by
  * @property ProductDocumentType $type
  * @property string $name
@@ -37,12 +42,13 @@ use Illuminate\Support\Facades\Storage;
  * @property bool $is_public
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
- * @property-read Product $product
+ * @property-read Product|null $product
+ * @property-read Collection<int, Product> $products
  * @property-read User|null $uploader
  * @property-read Collection<int, ProductDocumentAnalysis> $analyses
  * @property-read ProductDocumentAnalysis|null $latestAnalysis
  */
-#[Fillable(['type', 'name', 'title', 'path', 'source_url', 'mime_type', 'size', 'uploaded_by'])]
+#[Fillable(['product_id', 'type', 'name', 'title', 'path', 'source_url', 'mime_type', 'size', 'uploaded_by'])]
 class ProductDocument extends Model
 {
     /** @use HasFactory<ProductDocumentFactory> */
@@ -69,9 +75,8 @@ class ProductDocument extends Model
      * Give a new file its kind's visibility, and take the file with the row.
      *
      * The delete takes the file's watermarked copies with it. It only
-     * fires when a document is deleted on its own. A product taken away
-     * takes its rows with it through the foreign key, which no model event
-     * ever sees, so the controller clears that directory itself.
+     * fires when a document is deleted on its own, so a product taken away
+     * deletes the papers only it was holding first: see clearAwayFor().
      */
     protected static function booted(): void
     {
@@ -165,13 +170,55 @@ class ProductDocument extends Model
     }
 
     /**
-     * Get the product the document is filed against.
+     * Clear away the papers a product is the only one holding, files and
+     * all, before the product goes.
+     *
+     * The links go with the product through the foreign key, which no model
+     * event sees, so a paper left linked to nothing would stay on the disk
+     * for good. A paper another version still holds is left where it is,
+     * and so is the directory, while one of those is still kept in it.
+     * Otherwise the directory goes too, with anything else left in it.
+     */
+    public static function clearAwayFor(Product $product): void
+    {
+        static::query()
+            ->whereHas('products', fn ($query) => $query->whereKey($product->id))
+            ->whereDoesntHave('products', fn ($query) => $query->whereKeyNot($product->id))
+            ->get()
+            ->each(fn (ProductDocument $document) => $document->delete());
+
+        $directory = static::directoryFor($product);
+
+        /**
+         * The directory is named by the product's id alone, so it carries
+         * no character LIKE would read as a wildcard.
+         */
+        if (! static::query()->where('path', 'like', $directory.'/%')->exists()) {
+            Storage::disk(self::DISK)->deleteDirectory($directory);
+        }
+    }
+
+    /**
+     * Get the product the document was first filed against, while it is
+     * still there.
+     *
+     * Only where it came from. Which products it belongs to is products().
      *
      * @return BelongsTo<Product, $this>
      */
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /**
+     * Get every product the document is filed against.
+     *
+     * @return BelongsToMany<Product, $this>
+     */
+    public function products(): BelongsToMany
+    {
+        return $this->belongsToMany(Product::class, 'product_document_links')->withTimestamps();
     }
 
     /**

@@ -80,7 +80,9 @@ export default function RenameProductDocumentModal({
                                 <p className="text-muted-foreground truncate text-xs">
                                     {t('File: :name', { name: document.name })}
                                 </p>
-                                <InputError message={errors.title} />
+                                <InputError
+                                    message={errors.title ?? errors.document}
+                                />
                             </div>
 
                             <DialogFooter className="gap-2">

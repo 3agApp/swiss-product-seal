@@ -17,6 +17,9 @@ enum ProductEventType: string
     case DocumentUploaded = 'document_uploaded';
     case DocumentRemoved = 'document_removed';
     case DocumentRenamed = 'document_renamed';
+    case DocumentLinked = 'document_linked';
+    case DocumentUnlinked = 'document_unlinked';
+    case VersionCreated = 'version_created';
 
     case Submitted = 'submitted';
     case Approved = 'approved';
@@ -45,6 +48,9 @@ enum ProductEventType: string
             self::DocumentUploaded => __('Document uploaded'),
             self::DocumentRemoved => __('Document removed'),
             self::DocumentRenamed => __('Document title changed'),
+            self::DocumentLinked => __('Shared document added'),
+            self::DocumentUnlinked => __('Shared document removed from this version'),
+            self::VersionCreated => __('New version created'),
             self::Submitted => __('Submitted for review'),
             self::Approved => __('Approved'),
             self::ChangesRequested => __('Changes requested'),

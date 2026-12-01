@@ -3,12 +3,14 @@ import {
     Download,
     FileText,
     ImageOff,
+    Layers,
     Pencil,
     Trash2,
     Upload,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { toast } from 'sonner';
 import DeleteProductDocumentModal from '@/components/delete-product-document-modal';
 import {
     AnalyzeDocumentButton,
@@ -18,6 +20,7 @@ import Heading from '@/components/heading';
 import PreviewDocumentModal from '@/components/preview-document-modal';
 import { unavailableNotes } from '@/components/product-assessment-panel';
 import RenameProductDocumentModal from '@/components/rename-product-document-modal';
+import ShareProductDocumentModal from '@/components/share-product-document-modal';
 import UploadDocumentsModal from '@/components/upload-documents-modal';
 import { Button } from '@/components/ui/button';
 import { formatDay, formatFileSize } from '@/lib/format';
@@ -31,11 +34,14 @@ import type {
     ProductDocumentAnalysis,
     ProductDocumentType,
     ProductDocumentTypeOption,
+    ProductVersion,
 } from '@/types';
 
 type Props = {
     organizationSlug: string;
     productId: number;
+    /** The product's other versions, which its papers can be shared with. */
+    otherVersions?: ProductVersion[];
     documents: ProductDocument[];
     availableDocumentTypes: ProductDocumentTypeOption[];
     /**
@@ -90,6 +96,7 @@ function extension(name: string): string {
 export default function ProductDocumentsPanel({
     organizationSlug,
     productId,
+    otherVersions = [],
     documents,
     availableDocumentTypes,
     outstandingTypes = [],
@@ -109,6 +116,9 @@ export default function ProductDocumentsPanel({
         useState<ProductDocument | null>(null);
     const [renameDialogOpen, setRenameDialogOpen] = useState(false);
     const [documentToRename, setDocumentToRename] =
+        useState<ProductDocument | null>(null);
+    const [shareDialogOpen, setShareDialogOpen] = useState(false);
+    const [documentToShare, setDocumentToShare] =
         useState<ProductDocument | null>(null);
     const [previewDialogOpen, setPreviewDialogOpen] = useState(false);
     const [documentToPreview, setDocumentToPreview] =
@@ -159,6 +169,7 @@ export default function ProductDocumentsPanel({
         productId,
         canUpload,
         canPublish,
+        canShare: canUpload && otherVersions.length > 0,
         analyses,
         analysisUnavailableNote:
             analysisUnavailableReason === null
@@ -191,6 +202,10 @@ export default function ProductDocumentsPanel({
         onRename: (document) => {
             setDocumentToRename(document);
             setRenameDialogOpen(true);
+        },
+        onShare: (document) => {
+            setDocumentToShare(document);
+            setShareDialogOpen(true);
         },
     };
 
@@ -360,6 +375,7 @@ export default function ProductDocumentsPanel({
                     canGuessKinds={canGuessKinds}
                     presetType={presetType}
                     initialFiles={droppedFiles}
+                    otherVersions={otherVersions}
                     open={uploadOpen}
                     onOpenChange={setUploadOpen}
                 />
@@ -381,6 +397,15 @@ export default function ProductDocumentsPanel({
                 onOpenChange={setRenameDialogOpen}
             />
 
+            <ShareProductDocumentModal
+                organizationSlug={organizationSlug}
+                productId={productId}
+                document={documentToShare}
+                otherVersions={otherVersions}
+                open={shareDialogOpen}
+                onOpenChange={setShareDialogOpen}
+            />
+
             <PreviewDocumentModal
                 organizationSlug={organizationSlug}
                 productId={productId}
@@ -397,6 +422,8 @@ type DocumentActions = {
     productId: number;
     canUpload: boolean;
     canPublish: boolean;
+    /** Whether the product has other versions its papers can be shared with. */
+    canShare: boolean;
     analyses: Record<number, ProductDocumentAnalysis> | null;
     analysisUnavailableNote: string | null;
     analysisErrors: Record<
@@ -410,7 +437,32 @@ type DocumentActions = {
     onPreview: (document: ProductDocument) => void;
     onDelete: (document: ProductDocument) => void;
     onRename: (document: ProductDocument) => void;
+    onShare: (document: ProductDocument) => void;
 };
+
+/**
+ * The other versions holding the same file, so nobody renames or deletes
+ * it thinking it is this version's alone.
+ */
+function SharedWith({ document }: { document: ProductDocument }) {
+    if (document.shared_with.length === 0) {
+        return null;
+    }
+
+    return (
+        <span
+            className="text-muted-foreground flex items-center gap-1 truncate text-xs"
+            data-test="product-document-shared-with"
+        >
+            <Layers className="size-3 shrink-0" aria-hidden />
+            {t('Shared with :versions', {
+                versions: document.shared_with
+                    .map((version) => version.label)
+                    .join(', '),
+            })}
+        </span>
+    );
+}
 
 /**
  * What a document is called in the team's lists: its title when it has
@@ -613,7 +665,21 @@ function PublicSwitch({
                         document.id,
                     ]),
                     { is_public: !document.is_public },
-                    { preserveScroll: true },
+                    {
+                        preserveScroll: true,
+                        /*
+                         * A refusal is about the switch just pressed, which
+                         * has no field of its own to show it under.
+                         */
+                        onError: (errors) => {
+                            const message =
+                                errors.document ?? Object.values(errors)[0];
+
+                            if (message) {
+                                toast.error(message);
+                            }
+                        },
+                    },
                 )
             }
             className="focus-visible:ring-ring inline-flex items-center gap-2 rounded-full text-xs outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50"
@@ -710,6 +776,26 @@ function DocumentButtons({
                 </Button>
             ) : null}
 
+            {actions.canShare ? (
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-8"
+                    data-test="product-document-share-button"
+                    title={t('Share :name with other versions', {
+                        name: displayName(document),
+                    })}
+                    onClick={() => actions.onShare(document)}
+                >
+                    <Layers className="h-4 w-4" />
+                    <span className="sr-only">
+                        {t('Share :name with other versions', {
+                            name: displayName(document),
+                        })}
+                    </span>
+                </Button>
+            ) : null}
+
             {actions.canUpload ? (
                 <Button
                     variant="ghost"
@@ -770,6 +856,7 @@ function DocumentRow({
                             .filter(Boolean)
                             .join(' · ')}
                     </span>
+                    <SharedWith document={document} />
                 </div>
             </div>
 
@@ -900,6 +987,7 @@ function ImageCard({
                             formatFileSize(document.size),
                         ].join(' · ')}
                     </span>
+                    <SharedWith document={document} />
                 </div>
 
                 <div className="flex items-center justify-between gap-2">

@@ -36,7 +36,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -187,7 +186,9 @@ class ProductController extends Controller
 
         $isSupplier = $currentOrganization->isSupplier();
 
-        $product->load(['organization', 'brand', 'category', 'template', 'supplierConnection.distributorOrganization', 'supplierConnection.supplierOrganization', 'documents.uploader', 'sealOverriddenBy', 'translations']);
+        $product->load(['organization', 'brand', 'category', 'template', 'supplierConnection.distributorOrganization', 'supplierConnection.supplierOrganization', 'documents.uploader', 'documents.products:products.id,products.name,products.version_label', 'sealOverriddenBy', 'translations']);
+
+        $versions = $this->toVersionArray($request, $product);
 
         return Inertia::render('products/edit', [
             'product' => [
@@ -199,11 +200,14 @@ class ProductController extends Controller
                  */
                 'short_description' => $product->short_description,
                 'long_description' => $product->long_description,
-                'documents' => $this->toDocumentArray($product),
+                'documents' => $this->toDocumentArray($product, array_column($versions, 'id')),
                 'text_locale' => $product->text_locale->value,
                 'translations' => $this->toTranslationArray($product),
             ],
             'permissions' => $request->user()->toProductPermissions($currentOrganization),
+            'versions' => $versions,
+            'canAddVersion' => $request->user()->can('create', [Product::class, $currentOrganization])
+                && $request->user()->can('update', $product),
             'availableCountries' => Country::options(),
             'countryRestrictions' => $this->countryRestrictions($currentOrganization),
             'availableDocumentTypes' => ProductDocumentType::options(),
@@ -319,10 +323,10 @@ class ProductController extends Controller
         Gate::authorize('delete', $product);
 
         /**
-         * The foreign key takes the document rows, but a cascade fires no
-         * model event and so leaves the files behind. They go first.
+         * The papers only this product holds go with it, files and all. One
+         * another version still holds stays for that version.
          */
-        Storage::disk(ProductDocument::DISK)->deleteDirectory(ProductDocument::directoryFor($product));
+        ProductDocument::clearAwayFor($product);
 
         $product->delete();
 
@@ -348,7 +352,7 @@ class ProductController extends Controller
          * every read, because each row is scored against its sheet before
          * it is sent. Without them that is two queries a product.
          */
-        $scoring = ['template', 'documents:id,product_id,type'];
+        $scoring = ['template', 'documents:product_documents.id,product_documents.type'];
 
         if ($asSupplier) {
             return $organization->suppliedProducts()
@@ -795,9 +799,13 @@ class ProductController extends Controller
      * the download link itself, so nothing here is a URL that could be
      * mistaken for one that works on its own.
      *
-     * @return array<array{id: int, type: string, type_label: string, is_picture: bool, is_public: bool, publishable: bool, name: string, title: string|null, size: int, preview_kind: string|null, analyzable: bool, offers_analysis: bool, uploaded_by: string|null, created_at: string|null}>
+     * Only the versions the viewer may open are named as sharing a paper:
+     * a supplier is never told what another supplier's version is called.
+     *
+     * @param  list<int>  $visibleVersionIds
+     * @return array<array{id: int, type: string, type_label: string, is_picture: bool, is_public: bool, publishable: bool, name: string, title: string|null, size: int, preview_kind: string|null, analyzable: bool, offers_analysis: bool, uploaded_by: string|null, created_at: string|null, shared_with: array<array{id: int, label: string}>, is_shared: bool}>
      */
-    protected function toDocumentArray(Product $product): array
+    protected function toDocumentArray(Product $product, array $visibleVersionIds = []): array
     {
         return $product->documents
             ->map(fn (ProductDocument $document) => [
@@ -833,9 +841,56 @@ class ProductController extends Controller
                 'offers_analysis' => $document->type->offersAnalysis(),
                 'uploaded_by' => $document->uploader?->name,
                 'created_at' => $document->created_at?->toISOString(),
+                /**
+                 * The other versions the paper is filed against as well,
+                 * so the page can say a change here is a change there.
+                 */
+                'shared_with' => $document->products
+                    ->reject(fn (Product $version): bool => $version->id === $product->id)
+                    ->filter(fn (Product $version): bool => in_array($version->id, $visibleVersionIds, true))
+                    ->map(fn (Product $version): array => ['id' => $version->id, 'label' => $version->version_label ?? $version->name])
+                    ->values()
+                    ->all(),
+                /**
+                 * Whether any other version holds it, named or not, so the
+                 * page can offer to take it off this one alone.
+                 */
+                'is_shared' => $document->products->count() > 1,
             ])
             ->values()
             ->toArray();
+    }
+
+    /**
+     * Transform the versions of the product for the frontend, in the order
+     * they were added, the product itself among them.
+     *
+     * Empty for a product that has no other versions. Only the versions the
+     * viewer may open are listed: a supplier sees the ones assigned to them.
+     *
+     * @return array<array{id: int, label: string, review_status: string, review_status_label: string, is_current: bool}>
+     */
+    protected function toVersionArray(Request $request, Product $product): array
+    {
+        if ($product->product_family_id === null) {
+            return [];
+        }
+
+        return Product::query()
+            ->where('product_family_id', $product->product_family_id)
+            ->with(['organization', 'supplierConnection'])
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (Product $version): bool => $request->user()->can('view', $version))
+            ->map(fn (Product $version): array => [
+                'id' => $version->id,
+                'label' => $version->version_label ?? $version->name,
+                'review_status' => $version->review_status->value,
+                'review_status_label' => $version->review_status->label(),
+                'is_current' => $version->id === $product->id,
+            ])
+            ->values()
+            ->all();
     }
 
     /**
@@ -899,7 +954,7 @@ class ProductController extends Controller
      * it is read from do not: the prose is scored here and left here, so a
      * catalog listing names still carries nothing but the number.
      *
-     * @return array{id: int, name: string, brand_id: int|null, brand_label: string|null, product_category_id: int, category_label: string, product_template_id: int, template_label: string, completeness_score: int, review_status: string, review_status_label: string, review_status_description: string, submitted_at: string|null, reviewed_at: string|null, ean: string|null, internal_article_number: string|null, supplier_article_number: string|null, order_number: string|null, customs_tariff_number: string|null, country_of_origin: string|null, country_of_origin_label: string|null, supplier_connection_id: int, counterparty: string|null, connection_status: string|null, connection_is_invited: bool, created_at: string|null}
+     * @return array{id: int, name: string, version_label: string|null, brand_id: int|null, brand_label: string|null, product_category_id: int, category_label: string, product_template_id: int, template_label: string, completeness_score: int, review_status: string, review_status_label: string, review_status_description: string, submitted_at: string|null, reviewed_at: string|null, ean: string|null, internal_article_number: string|null, supplier_article_number: string|null, order_number: string|null, customs_tariff_number: string|null, country_of_origin: string|null, country_of_origin_label: string|null, supplier_connection_id: int, counterparty: string|null, connection_status: string|null, connection_is_invited: bool, created_at: string|null}
      */
     protected function toProductArray(Product $product, bool $asSupplier = false): array
     {
@@ -908,6 +963,7 @@ class ProductController extends Controller
         return [
             'id' => $product->id,
             'name' => $product->name,
+            'version_label' => $product->version_label,
             'is_active' => $product->is_active,
             'brand_id' => $product->brand_id,
             'brand_label' => $product->brand?->name,

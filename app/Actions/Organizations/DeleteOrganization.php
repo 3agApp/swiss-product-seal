@@ -73,10 +73,11 @@ class DeleteOrganization
      * of which the organization's own cascade is about to remove -- so the
      * delete would be refused with the products still pointing at them.
      *
-     * The document rows follow by cascade, but a cascade fires no model
-     * event and so would leave every file on the disk with nothing pointing
-     * at it. The directories go first, the same way ProductController does
-     * it for one product.
+     * The papers go by hand as well: a paper outlives the product it was
+     * first filed against when another version still holds it, so no
+     * cascade takes it. Every version is the organization's, so every paper
+     * linked to one goes. Their files go with the directories, which are
+     * cleared first because a query delete fires no model event.
      */
     private function deleteProducts(Organization $organization): void
     {
@@ -85,6 +86,10 @@ class DeleteOrganization
             ->chunkById(100, function ($products): void {
                 $products->each(fn (Product $product) => Storage::disk(ProductDocument::DISK)
                     ->deleteDirectory(ProductDocument::directoryFor($product)));
+
+                ProductDocument::query()
+                    ->whereHas('products', fn ($query) => $query->whereIn('products.id', $products->modelKeys()))
+                    ->delete();
 
                 Product::whereKey($products->modelKeys())->delete();
             });
