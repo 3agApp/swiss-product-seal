@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
+import AppLogoIcon from '@/components/app-logo-icon';
 import ProductUnitCheck from '@/components/product-unit-check';
 import PublicCompanyCard from '@/components/public-company-card';
 import PublicHeader from '@/components/public-header';
@@ -397,9 +398,16 @@ function SealHero({
             data-test="product-seal"
             data-seal={seal.status}
         >
+            {/*
+             * The seal's own mark in white, faint behind the verdict, the
+             * way a watermark sits on a certificate.
+             */}
             <div className="absolute inset-0 opacity-10" aria-hidden>
-                <div className="absolute top-4 right-4 size-32 rounded-full border-4 border-white" />
-                <div className="absolute top-12 right-12 size-16 rounded-full border-2 border-white" />
+                <AppLogoIcon
+                    monochrome
+                    className="absolute -top-2 -right-6 size-44 text-white"
+                    data-test="product-seal-watermark"
+                />
                 <div className="absolute -bottom-8 -left-8 size-40 rounded-full border-4 border-white" />
             </div>
 
