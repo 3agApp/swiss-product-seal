@@ -67,12 +67,12 @@ class StoreProductVersionRequest extends FormRequest
                     return;
                 }
 
-                $taken = collect([$this->product()->version_label ?? $this->input('current_version_label')])
-                    ->merge($this->product()->otherVersions()->pluck('version_label'))
-                    ->filter()
-                    ->map(fn (string $label): string => Str::lower(trim($label)));
+                $label = (string) $this->input('version_label');
+                $current = $this->product()->version_label ?? $this->input('current_version_label');
 
-                if ($taken->contains(Str::lower(trim((string) $this->input('version_label'))))) {
+                $takenByCurrent = is_string($current) && Str::lower(trim($current)) === Str::lower(trim($label));
+
+                if ($takenByCurrent || $this->product()->hasOtherVersionNamed($label)) {
                     $validator->errors()->add('version_label', __('Another version of this product already has this name.'));
                 }
             },

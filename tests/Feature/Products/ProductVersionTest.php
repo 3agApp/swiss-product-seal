@@ -177,6 +177,72 @@ test('the new version cannot share the name just given to the current one', func
     expect($product->fresh()->product_family_id)->toBeNull();
 });
 
+/**
+ * Save a product through the edit form with a new version name and
+ * everything else as it was.
+ */
+function renameVersion(Organization $organization, Product $product, ?string $label): TestResponse
+{
+    return test()->patch(route('products.update', [
+        'current_organization' => $organization->slug,
+        'product' => $product->id,
+    ]), [
+        ...$product->only(['name', 'product_category_id', 'product_template_id', 'supplier_connection_id']),
+        'version_label' => $label,
+    ]);
+}
+
+test('a version is renamed on its edit form', function () {
+    [$user, $organization, $product] = distributorWithTigerbox();
+
+    $this->actingAs($user);
+
+    addVersion($organization, $product, 'v2')->assertSessionHasNoErrors();
+    $second = Product::query()->where('version_label', 'v2')->sole();
+
+    renameVersion($organization, $second, '2025 edition')->assertSessionHasNoErrors();
+
+    expect($second->fresh()->version_label)->toBe('2025 edition');
+});
+
+test('a version cannot be renamed to another version\'s name', function () {
+    [$user, $organization, $product] = distributorWithTigerbox();
+
+    $this->actingAs($user);
+
+    addVersion($organization, $product, 'v2')->assertSessionHasNoErrors();
+    $second = Product::query()->where('version_label', 'v2')->sole();
+
+    renameVersion($organization, $second, ' 2024 EDITION ')
+        ->assertSessionHasErrors(['version_label' => 'Another version of this product already has this name.']);
+
+    expect($second->fresh()->version_label)->toBe('v2');
+});
+
+test('a version cannot lose its name', function () {
+    [$user, $organization, $product] = distributorWithTigerbox();
+
+    $this->actingAs($user);
+
+    addVersion($organization, $product, 'v2')->assertSessionHasNoErrors();
+    $second = Product::query()->where('version_label', 'v2')->sole();
+
+    renameVersion($organization, $second, '')
+        ->assertSessionHasErrors(['version_label' => 'Give this version a name, so it can be told apart from the others.']);
+
+    expect($second->fresh()->version_label)->toBe('v2');
+});
+
+test('a product without versions saves without a version name', function () {
+    [$user, $organization, $product] = distributorWithTigerbox();
+
+    $this->actingAs($user);
+
+    renameVersion($organization, $product, null)->assertSessionHasNoErrors();
+
+    expect($product->fresh()->version_label)->toBeNull();
+});
+
 test('a supplier cannot add a version of a product assigned to them', function () {
     [$supplierUser, $supplier] = newSupplierMember();
     [, $distributor] = newOrganizationMember();

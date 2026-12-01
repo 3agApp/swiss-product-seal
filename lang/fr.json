@@ -1195,5 +1195,6 @@
     "The version :name is now, so the two can be told apart.": "La version qu’est :name aujourd’hui, pour pouvoir distinguer les deux.",
     "New version is called": "La nouvelle version s’appelle",
     "Another version of this product already has this name.": "Une autre version de ce produit porte déjà ce nom.",
-    "Name the version this product is now, such as \"v1\" or \"2024\".": "Nommez la version qu’est ce produit aujourd’hui, par exemple « v1 » ou « 2024 »."
+    "Name the version this product is now, such as \"v1\" or \"2024\".": "Nommez la version qu’est ce produit aujourd’hui, par exemple « v1 » ou « 2024 ».",
+    "Give this version a name, so it can be told apart from the others.": "Donnez un nom à cette version, pour la distinguer des autres."
 }

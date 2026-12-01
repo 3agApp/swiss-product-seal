@@ -71,7 +71,9 @@ class SaveProductRequest extends FormRequest
 
         $rules = [
             'name' => ['required', 'string', 'max:255'],
-            'version_label' => ['nullable', 'string', 'max:100'],
+            'version_label' => $this->isOneOfSeveralVersions()
+                ? ['sometimes', 'required', 'string', 'max:100']
+                : ['nullable', 'string', 'max:100'],
             'brand_id' => ['nullable', 'integer', $this->underTheChosenSupplier()],
             'product_category_id' => ['required', 'integer', $this->ownedByTheProductOwner('product_categories')],
             'product_template_id' => ['required', 'integer', $this->underTheChosenCategory()],
@@ -148,6 +150,21 @@ class SaveProductRequest extends FormRequest
     public function after(): array
     {
         return [
+            /**
+             * Two versions under one name could not be told apart anywhere
+             * they are listed, so a version is never renamed to another's.
+             */
+            function (Validator $validator): void {
+                $product = $this->route('product');
+
+                if (! $product instanceof Product || $validator->errors()->has('version_label') || ! filled($this->input('version_label'))) {
+                    return;
+                }
+
+                if ($product->hasOtherVersionNamed((string) $this->input('version_label'))) {
+                    $validator->errors()->add('version_label', __('Another version of this product already has this name.'));
+                }
+            },
             function (Validator $validator): void {
                 if ($validator->errors()->hasAny(['country_of_origin', 'supplier_connection_id'])) {
                     return;
@@ -172,6 +189,17 @@ class SaveProductRequest extends FormRequest
                 }
             },
         ];
+    }
+
+    /**
+     * Determine if the product being saved is one of several versions,
+     * which must each keep a name to be told apart by.
+     */
+    protected function isOneOfSeveralVersions(): bool
+    {
+        $product = $this->route('product');
+
+        return $product instanceof Product && $product->product_family_id !== null;
     }
 
     /**
@@ -263,6 +291,7 @@ class SaveProductRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'version_label.required' => __('Give this version a name, so it can be told apart from the others.'),
             'ean.regex' => __('The EAN/barcode must be 8, 12, 13, or 14 digits.'),
             'customs_tariff_number.regex' => __('The customs tariff number must be 6 to 12 digits.'),
             'brand_id.exists' => __('Select one of the brands this supplier carries.'),

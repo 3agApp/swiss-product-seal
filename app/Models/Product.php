@@ -287,6 +287,21 @@ class Product extends Model
     }
 
     /**
+     * Determine if another version of the product already goes by a name.
+     *
+     * Compared the way a reader compares them, without regard to case or
+     * the spaces around it: "V2 " and "v2" read as the same version.
+     */
+    public function hasOtherVersionNamed(string $label): bool
+    {
+        $wanted = Str::lower(trim($label));
+
+        return $this->otherVersions()
+            ->contains(fn (Product $version): bool => $version->version_label !== null
+                && Str::lower(trim($version->version_label)) === $wanted);
+    }
+
+    /**
      * Get the name the product goes by with its version beside it.
      *
      * Just the name for a product that has no version label.
