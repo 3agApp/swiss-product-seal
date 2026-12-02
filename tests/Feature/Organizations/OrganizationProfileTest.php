@@ -2,6 +2,7 @@
 
 use App\Enums\Country;
 use App\Enums\OrganizationRole;
+use App\Enums\PublicProfileField;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
@@ -125,4 +126,55 @@ test('a distributor cannot say which countries it produces in', function () {
             'production_countries' => ['CN'],
         ]))
         ->assertSessionHasErrors('production_countries');
+});
+
+test('an owner chooses which company details the public page shows', function () {
+    [$user, $organization] = newOrganizationMember();
+
+    $this->actingAs($user)
+        ->patch(route('organizations.profile.update', $organization), companyProfile([
+            'public_visibility' => ['phone' => '0', 'vat_number' => '0', 'email' => '1'],
+        ]))
+        ->assertSessionHasNoErrors();
+
+    expect($organization->fresh()->hidden_public_fields->all())
+        ->toBe([PublicProfileField::Phone, PublicProfileField::VatNumber]);
+});
+
+test('a detail the form leaves out keeps its visibility', function () {
+    [$user, $organization] = newOrganizationMember(organizationAttributes: [
+        'hidden_public_fields' => [PublicProfileField::Address],
+    ]);
+
+    $this->actingAs($user)
+        ->patch(route('organizations.profile.update', $organization), companyProfile([
+            'public_visibility' => ['phone' => '0'],
+        ]))
+        ->assertSessionHasNoErrors();
+
+    expect($organization->fresh()->hidden_public_fields->all())
+        ->toBe([PublicProfileField::Address, PublicProfileField::Phone]);
+});
+
+test('only known details can be hidden', function () {
+    [$user, $organization] = newOrganizationMember();
+
+    $this->actingAs($user)
+        ->patch(route('organizations.profile.update', $organization), companyProfile([
+            'public_visibility' => ['name' => '0'],
+        ]))
+        ->assertSessionHasErrors('public_visibility');
+});
+
+test('the edit page keeps showing hidden details to the organization', function () {
+    [$user, $organization] = newOrganizationMember(organizationAttributes: [
+        'phone' => '+41 61 683 47 57',
+        'hidden_public_fields' => [PublicProfileField::Phone],
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('organizations.edit', $organization))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('profile.phone', '+41 61 683 47 57')
+            ->where('profile.publicFields', ['logo', 'address', 'map_url', 'represented_by', 'email', 'website', 'vat_number']));
 });

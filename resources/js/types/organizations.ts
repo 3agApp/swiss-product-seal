@@ -39,7 +39,19 @@ export type OrganizationProfile = {
     vatNumber: string | null;
     /** Null for a distributor, which does not produce. */
     productionCountries: string[] | null;
+    /** The details a product's public page shows; the rest are hidden. */
+    publicFields: PublicProfileField[];
 };
+
+export type PublicProfileField =
+    | 'logo'
+    | 'address'
+    | 'map_url'
+    | 'represented_by'
+    | 'phone'
+    | 'email'
+    | 'website'
+    | 'vat_number';
 
 export type OrganizationMember = {
     id: number;

@@ -18,7 +18,7 @@ class OrganizationProfileController extends Controller
     {
         Gate::authorize('update', $organization);
 
-        $organization->update($request->validated());
+        $organization->update($request->profileAttributes());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Company profile updated.')]);
 

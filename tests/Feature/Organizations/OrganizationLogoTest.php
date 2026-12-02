@@ -2,6 +2,7 @@
 
 use App\Actions\Organizations\DeleteOrganization;
 use App\Enums\OrganizationRole;
+use App\Enums\PublicProfileField;
 use App\Models\Organization;
 use App\Models\ProductDocument;
 use Illuminate\Http\UploadedFile;
@@ -55,6 +56,24 @@ test('a supplier logo is shown to its own members only', function () {
     [$stranger] = newOrganizationMember();
 
     $this->actingAs($stranger)->get($supplier->logoUrl())->assertNotFound();
+});
+
+test('a distributor logo hidden from product pages is shown to its own members only', function () {
+    [$user, $organization] = newOrganizationMember();
+
+    $this->actingAs($user)->post(route('organizations.logo.store', $organization), [
+        'logo' => UploadedFile::fake()->image('logo.png', 100, 100),
+    ]);
+
+    $organization->refresh()->update(['hidden_public_fields' => [PublicProfileField::Logo]]);
+
+    $this->get($organization->logoUrl())
+        ->assertOk()
+        ->assertHeader('Cache-Control', 'max-age=86400, private');
+
+    auth()->logout();
+
+    $this->get($organization->logoUrl())->assertNotFound();
 });
 
 test('a logo is removed again when it cannot be recorded', function () {

@@ -4,6 +4,7 @@ use App\Enums\ProductDocumentType;
 use App\Enums\ProductRequirement;
 use App\Enums\ProductReviewStatus;
 use App\Enums\ProductSealStatus;
+use App\Enums\PublicProfileField;
 use App\Models\Brand;
 use App\Models\Product;
 use App\Models\ProductDocument;
@@ -254,6 +255,32 @@ test('the company placing the product on the market opens with its details', fun
         ->assertAttribute('@product-importer-map', 'href', 'https://maps.app.goo.gl/abc123XYZ')
         ->keys('@product-importer-dialog', 'Escape')
         ->assertMissing('@product-importer-dialog')
+        ->assertNoJavaScriptErrors();
+});
+
+test('an owner hides company details from the public product page', function () {
+    $product = publishableProduct();
+    $organization = $product->organization;
+    $organization->update(['phone' => '+41 61 683 47 57', 'email' => 'info@example.ch']);
+    $user = $organization->owner();
+
+    $this->actingAs($user);
+
+    visit(route('organizations.edit', ['organization' => $organization->slug]))
+        ->assertSeeIn('@profile-public-phone', 'Public')
+        ->click('@profile-public-phone')
+        ->assertSeeIn('@profile-public-phone', 'Hidden')
+        ->click('@profile-save-button')
+        ->assertSee('Company profile updated.')
+        ->assertSeeIn('@profile-public-phone', 'Hidden')
+        ->assertNoJavaScriptErrors();
+
+    expect($organization->fresh()->showsOnPublicPage(PublicProfileField::Phone))->toBeFalse();
+
+    visit($product->publicUrl())
+        ->click('@product-importer-details')
+        ->assertSeeIn('@product-importer-dialog', 'info@example.ch')
+        ->assertDontSee('+41 61 683 47 57')
         ->assertNoJavaScriptErrors();
 });
 
