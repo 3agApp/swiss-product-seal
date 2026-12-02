@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\OrganizationRole;
+use App\Enums\PublicProfileField;
 use App\Models\Organization;
 
 test('an organization is created through the switcher dialog', function () {
@@ -88,6 +89,58 @@ test('a distributor fills in its company profile from the settings page', functi
         ->website->toBe('https://example.ch')
         ->map_url->toBe('https://maps.app.goo.gl/abc123XYZ')
         ->vat_number->toBe('CHE-103.107.876');
+});
+
+test('the map link stays hidden while the address is hidden', function () {
+    [$user, $organization] = newOrganizationMember(organizationAttributes: [
+        'city' => 'Basel',
+        'map_url' => 'https://maps.app.goo.gl/abc123XYZ',
+    ]);
+
+    $this->actingAs($user);
+
+    visit(route('organizations.edit', ['organization' => $organization->slug]))
+        ->assertSeeIn('@profile-public-map_url', 'Public')
+        ->click('@profile-public-address')
+        ->assertSeeIn('@profile-public-address', 'Hidden')
+        ->assertSeeIn('@profile-public-map_url', 'Hidden')
+        ->click('@profile-save-button')
+        ->assertSee('Company profile updated.')
+        ->assertNoJavaScriptErrors();
+
+    $organization->refresh();
+
+    expect($organization->showsOnPublicPage(PublicProfileField::Address))->toBeFalse()
+        ->and($organization->showsOnPublicPage(PublicProfileField::MapUrl))->toBeTrue()
+        ->and($organization->toPublicProfile()['mapUrl'])->toBeNull();
+});
+
+test('a member sees which company details are hidden from product pages', function () {
+    [$user, $organization] = newOrganizationMember(OrganizationRole::Member, organizationAttributes: [
+        'phone' => '+41 61 683 47 57',
+        'email' => 'info@example.ch',
+        'hidden_public_fields' => [PublicProfileField::Phone],
+    ]);
+
+    $this->actingAs($user);
+
+    visit(route('organizations.edit', ['organization' => $organization->slug]))
+        ->assertSeeIn('@organization-profile', '+41 61 683 47 57')
+        ->assertPresent('@profile-hidden-phone')
+        ->assertMissing('@profile-hidden-email')
+        ->assertNoJavaScriptErrors();
+});
+
+test('a supplier is not offered public page visibility', function () {
+    [$user, $organization] = newSupplierMember();
+
+    $this->actingAs($user);
+
+    visit(route('organizations.edit', ['organization' => $organization->slug]))
+        ->assertPresent('@profile-phone')
+        ->assertMissing('@profile-public-phone')
+        ->assertMissing('@profile-public-logo')
+        ->assertNoJavaScriptErrors();
 });
 
 test('a supplier picks the countries it produces in', function () {

@@ -7,6 +7,7 @@ use App\Enums\Country;
 use App\Enums\Locale;
 use App\Enums\OrganizationRole;
 use App\Enums\OrganizationType;
+use App\Enums\PublicProfileField;
 use App\Enums\SupplierConnectionStatus;
 use Carbon\CarbonImmutable;
 use Database\Factories\OrganizationFactory;
@@ -40,6 +41,7 @@ use Illuminate\Support\Collection as SupportCollection;
  * @property string|null $website
  * @property string|null $vat_number
  * @property SupportCollection<int, Country>|null $production_countries
+ * @property SupportCollection<int, PublicProfileField>|null $hidden_public_fields
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read Collection<int, OrganizationInvitation> $invitations
@@ -59,6 +61,7 @@ use Illuminate\Support\Collection as SupportCollection;
     'name', 'slug', 'type', 'locale',
     'street', 'address_line_2', 'postal_code', 'city', 'country', 'map_url',
     'represented_by', 'phone', 'email', 'website', 'vat_number', 'production_countries',
+    'hidden_public_fields',
 ])]
 class Organization extends Model
 {
@@ -119,6 +122,7 @@ class Organization extends Model
             'locale' => Locale::class,
             'country' => Country::class,
             'production_countries' => AsEnumCollection::of(Country::class),
+            'hidden_public_fields' => AsEnumCollection::of(PublicProfileField::class),
         ];
     }
 
@@ -174,11 +178,51 @@ class Organization extends Model
     }
 
     /**
+     * Determine if the organization shows a detail on a product's page.
+     */
+    public function showsOnPublicPage(PublicProfileField $field): bool
+    {
+        return ! ($this->hidden_public_fields?->contains($field) ?? false);
+    }
+
+    /**
      * The company details the public may see, as shown on a product's page.
+     *
+     * A detail the organization has hidden reads as missing, the same as one
+     * it never filled in, so the page has nothing to leak. The map link goes
+     * with the address: it points at the very same place.
      *
      * @return array{name: string, logoUrl: string|null, street: string|null, addressLine2: string|null, postalCode: string|null, city: string|null, country: string|null, countryCode: string|null, mapUrl: string|null, representedBy: string|null, phone: string|null, email: string|null, website: string|null, vatNumber: string|null}
      */
     public function toPublicProfile(): array
+    {
+        $profile = $this->toProfile();
+        $showsAddress = $this->showsOnPublicPage(PublicProfileField::Address);
+
+        return [
+            ...$profile,
+            'logoUrl' => $this->showsOnPublicPage(PublicProfileField::Logo) ? $profile['logoUrl'] : null,
+            'street' => $showsAddress ? $profile['street'] : null,
+            'addressLine2' => $showsAddress ? $profile['addressLine2'] : null,
+            'postalCode' => $showsAddress ? $profile['postalCode'] : null,
+            'city' => $showsAddress ? $profile['city'] : null,
+            'country' => $showsAddress ? $profile['country'] : null,
+            'countryCode' => $showsAddress ? $profile['countryCode'] : null,
+            'mapUrl' => $showsAddress && $this->showsOnPublicPage(PublicProfileField::MapUrl) ? $profile['mapUrl'] : null,
+            'representedBy' => $this->showsOnPublicPage(PublicProfileField::RepresentedBy) ? $profile['representedBy'] : null,
+            'phone' => $this->showsOnPublicPage(PublicProfileField::Phone) ? $profile['phone'] : null,
+            'email' => $this->showsOnPublicPage(PublicProfileField::Email) ? $profile['email'] : null,
+            'website' => $this->showsOnPublicPage(PublicProfileField::Website) ? $profile['website'] : null,
+            'vatNumber' => $this->showsOnPublicPage(PublicProfileField::VatNumber) ? $profile['vatNumber'] : null,
+        ];
+    }
+
+    /**
+     * Every company detail, hidden or not, as its own members see it.
+     *
+     * @return array{name: string, logoUrl: string|null, street: string|null, addressLine2: string|null, postalCode: string|null, city: string|null, country: string|null, countryCode: string|null, mapUrl: string|null, representedBy: string|null, phone: string|null, email: string|null, website: string|null, vatNumber: string|null}
+     */
+    public function toProfile(): array
     {
         return [
             'name' => $this->name,

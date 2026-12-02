@@ -2,11 +2,14 @@ import { Form } from '@inertiajs/react';
 import {
     Building2,
     ExternalLink,
+    Eye,
+    EyeOff,
     Factory,
     Globe,
     Mail,
     MapPin,
     Phone,
+    UserRound,
 } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -22,12 +25,17 @@ import SaveButton from '@/components/save-button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { t } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import {
     destroy as destroyLogo,
     store as storeLogo,
 } from '@/routes/organizations/logo';
 import { update as updateProfile } from '@/routes/organizations/profile';
-import type { Organization, OrganizationProfile } from '@/types';
+import type {
+    Organization,
+    OrganizationProfile,
+    PublicProfileField,
+} from '@/types';
 import type { CountryOption } from '@/types/products';
 
 /** The most countries a supplier may list, matching the server's limit. */
@@ -54,6 +62,11 @@ export default function OrganizationProfileForm({
     canUpdate,
 }: Props) {
     const isSupplier = organization.type === 'supplier';
+    /** Only a distributor's details appear on a product's public page. */
+    const choosesVisibility = !isSupplier;
+    const [addressShown, setAddressShown] = useState(
+        profile.publicFields.includes('address'),
+    );
     const [country, setCountry] = useState<string | null>(profile.country);
     const [productionCountries, setProductionCountries] = useState<string[]>(
         profile.productionCountries ?? [],
@@ -86,9 +99,34 @@ export default function OrganizationProfileForm({
             >
                 {({ errors, processing, isDirty, recentlySuccessful }) => (
                     <>
+                        {choosesVisibility && (
+                            <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-3 text-sm">
+                                <p>
+                                    {t(
+                                        'Choose which details the public product page shows. Your company name is always shown.',
+                                    )}
+                                </p>
+                                <PublicToggle
+                                    field="logo"
+                                    label={t('Logo')}
+                                    profile={profile}
+                                />
+                            </div>
+                        )}
+
                         <FieldGroup
                             icon={<MapPin className="size-4" />}
                             title={t('Address')}
+                            aside={
+                                choosesVisibility && (
+                                    <PublicToggle
+                                        field="address"
+                                        label={t('Address')}
+                                        profile={profile}
+                                        onChange={setAddressShown}
+                                    />
+                                )
+                            }
                         >
                             <div className="grid gap-2">
                                 <Label htmlFor="profile-street">
@@ -160,9 +198,19 @@ export default function OrganizationProfileForm({
                                 <InputError message={errors.country} />
                             </div>
                             <div className="grid gap-2">
-                                <Label htmlFor="profile-map-url">
-                                    {t('Google Maps link')}
-                                </Label>
+                                <div className="flex items-center justify-between gap-2">
+                                    <Label htmlFor="profile-map-url">
+                                        {t('Google Maps link')}
+                                    </Label>
+                                    {choosesVisibility && (
+                                        <PublicToggle
+                                            field="map_url"
+                                            label={t('Google Maps link')}
+                                            profile={profile}
+                                            hiddenWithAddress={!addressShown}
+                                        />
+                                    )}
+                                </div>
                                 <Input
                                     id="profile-map-url"
                                     name="map_url"
@@ -192,9 +240,18 @@ export default function OrganizationProfileForm({
                         >
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <div className="grid gap-2">
-                                    <Label htmlFor="profile-phone">
-                                        {t('Phone')}
-                                    </Label>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <Label htmlFor="profile-phone">
+                                            {t('Phone')}
+                                        </Label>
+                                        {choosesVisibility && (
+                                            <PublicToggle
+                                                field="phone"
+                                                label={t('Phone')}
+                                                profile={profile}
+                                            />
+                                        )}
+                                    </div>
                                     <Input
                                         id="profile-phone"
                                         name="phone"
@@ -207,9 +264,18 @@ export default function OrganizationProfileForm({
                                     <InputError message={errors.phone} />
                                 </div>
                                 <div className="grid gap-2">
-                                    <Label htmlFor="profile-email">
-                                        {t('Email')}
-                                    </Label>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <Label htmlFor="profile-email">
+                                            {t('Email')}
+                                        </Label>
+                                        {choosesVisibility && (
+                                            <PublicToggle
+                                                field="email"
+                                                label={t('Email')}
+                                                profile={profile}
+                                            />
+                                        )}
+                                    </div>
                                     <Input
                                         id="profile-email"
                                         name="email"
@@ -222,9 +288,18 @@ export default function OrganizationProfileForm({
                                     <InputError message={errors.email} />
                                 </div>
                                 <div className="grid gap-2">
-                                    <Label htmlFor="profile-website">
-                                        {t('Website')}
-                                    </Label>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <Label htmlFor="profile-website">
+                                            {t('Website')}
+                                        </Label>
+                                        {choosesVisibility && (
+                                            <PublicToggle
+                                                field="website"
+                                                label={t('Website')}
+                                                profile={profile}
+                                            />
+                                        )}
+                                    </div>
                                     <Input
                                         id="profile-website"
                                         name="website"
@@ -237,9 +312,18 @@ export default function OrganizationProfileForm({
                                     <InputError message={errors.website} />
                                 </div>
                                 <div className="grid gap-2">
-                                    <Label htmlFor="profile-represented-by">
-                                        {t('Represented by')}
-                                    </Label>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <Label htmlFor="profile-represented-by">
+                                            {t('Represented by')}
+                                        </Label>
+                                        {choosesVisibility && (
+                                            <PublicToggle
+                                                field="represented_by"
+                                                label={t('Represented by')}
+                                                profile={profile}
+                                            />
+                                        )}
+                                    </div>
                                     <Input
                                         id="profile-represented-by"
                                         name="represented_by"
@@ -262,9 +346,18 @@ export default function OrganizationProfileForm({
                             title={t('Legal')}
                         >
                             <div className="grid gap-2 sm:max-w-sm">
-                                <Label htmlFor="profile-vat-number">
-                                    {t('VAT / UID number')}
-                                </Label>
+                                <div className="flex items-center justify-between gap-2">
+                                    <Label htmlFor="profile-vat-number">
+                                        {t('VAT / UID number')}
+                                    </Label>
+                                    {choosesVisibility && (
+                                        <PublicToggle
+                                            field="vat_number"
+                                            label={t('VAT / UID number')}
+                                            profile={profile}
+                                        />
+                                    )}
+                                </div>
                                 <Input
                                     id="profile-vat-number"
                                     name="vat_number"
@@ -319,20 +412,103 @@ export default function OrganizationProfileForm({
 function FieldGroup({
     icon,
     title,
+    aside,
     children,
 }: {
     icon: ReactNode;
     title: string;
+    aside?: ReactNode;
     children: ReactNode;
 }) {
     return (
         <fieldset className="space-y-4">
-            <legend className="text-muted-foreground mb-4 flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
+            <legend className="text-muted-foreground mb-4 flex w-full items-center gap-2 text-xs font-semibold tracking-wide uppercase">
                 {icon}
                 {title}
+                {aside && (
+                    <span className="ml-auto font-normal tracking-normal normal-case">
+                        {aside}
+                    </span>
+                )}
             </legend>
             {children}
         </fieldset>
+    );
+}
+
+/**
+ * Whether a product's public page shows one of the company's details.
+ *
+ * A real checkbox, so the form notices the change and offers to save it,
+ * with a hidden "0" ahead of it so a hidden detail is still sent.
+ *
+ * The map link points at the address, so while the address is hidden the
+ * link is too: its own choice is kept and sent unchanged, but cannot be
+ * changed until the address is shown again.
+ */
+function PublicToggle({
+    field,
+    label,
+    profile,
+    onChange,
+    hiddenWithAddress = false,
+}: {
+    field: PublicProfileField;
+    label: string;
+    profile: OrganizationProfile;
+    onChange?: (shown: boolean) => void;
+    hiddenWithAddress?: boolean;
+}) {
+    const [shown, setShown] = useState(profile.publicFields.includes(field));
+    const name = `public_visibility[${field}]`;
+    const effectivelyShown = shown && !hiddenWithAddress;
+
+    return (
+        <label
+            className={cn(
+                'focus-within:ring-ring/50 inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium focus-within:ring-[3px]',
+                effectivelyShown
+                    ? 'text-muted-foreground hover:text-foreground'
+                    : 'bg-muted text-foreground',
+                hiddenWithAddress
+                    ? 'cursor-not-allowed opacity-70'
+                    : 'cursor-pointer',
+            )}
+            title={
+                hiddenWithAddress
+                    ? t('Hidden together with the address')
+                    : shown
+                      ? t('Hide :name from the public page', { name: label })
+                      : t('Show :name on the public page', { name: label })
+            }
+            data-test={`profile-public-${field}`}
+        >
+            <input type="hidden" name={name} value="0" />
+            {hiddenWithAddress ? (
+                shown && <input type="hidden" name={name} value="1" />
+            ) : (
+                <input
+                    type="checkbox"
+                    name={name}
+                    value="1"
+                    className="sr-only"
+                    defaultChecked={shown}
+                    onChange={(event) => {
+                        setShown(event.target.checked);
+                        onChange?.(event.target.checked);
+                    }}
+                    aria-label={t('Show :name on the public page', {
+                        name: label,
+                    })}
+                />
+            )}
+            {effectivelyShown ? (
+                <Eye className="size-3.5" />
+            ) : (
+                <EyeOff className="size-3.5" />
+            )}
+            {effectivelyShown ? t('Public') : t('Hidden')}
+        </label>
     );
 }
 
@@ -376,38 +552,66 @@ function ProfileSummary({
         profile.countryLabel,
     ].filter(Boolean);
 
-    type Row = { icon: ReactNode; label: string; value: string };
+    type Row = {
+        icon: ReactNode;
+        label: string;
+        value: string;
+        /** Absent for a detail the public page never shows. */
+        field?: PublicProfileField;
+    };
+
+    /**
+     * Only a distributor's details reach a product's public page, so only
+     * there is a hidden detail worth pointing out. The map link goes with
+     * the address.
+     */
+    const isHidden = (field: PublicProfileField): boolean =>
+        organization.type !== 'supplier' &&
+        (!profile.publicFields.includes(field) ||
+            (field === 'map_url' && !profile.publicFields.includes('address')));
 
     const candidates: (Row | false | null | '')[] = [
         address.length > 0 && {
             icon: <MapPin className="size-4" />,
             label: t('Address'),
             value: address.join(', '),
+            field: 'address',
         },
         profile.mapUrl && {
             icon: <MapPin className="size-4" />,
             label: t('Google Maps link'),
             value: profile.mapUrl,
+            field: 'map_url',
+        },
+        profile.representedBy && {
+            icon: <UserRound className="size-4" />,
+            label: t('Represented by'),
+            value: profile.representedBy,
+            field: 'represented_by',
         },
         profile.phone && {
             icon: <Phone className="size-4" />,
             label: t('Phone'),
             value: profile.phone,
+            field: 'phone',
         },
         profile.email && {
             icon: <Mail className="size-4" />,
             label: t('Email'),
             value: profile.email,
+            field: 'email',
         },
         profile.website && {
             icon: <Globe className="size-4" />,
             label: t('Website'),
             value: profile.website,
+            field: 'website',
         },
         profile.vatNumber && {
             icon: <Building2 className="size-4" />,
             label: t('VAT / UID number'),
             value: profile.vatNumber,
+            field: 'vat_number',
         },
         profile.productionCountries &&
             profile.productionCountries.length > 0 && {
@@ -452,6 +656,16 @@ function ProfileSummary({
                             </dt>
                             <dd className="font-medium break-words">
                                 {row.value}
+                                {row.field && isHidden(row.field) && (
+                                    <span
+                                        className="text-muted-foreground bg-muted ml-2 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 align-middle text-xs font-normal"
+                                        title={t('Hidden from product pages')}
+                                        data-test={`profile-hidden-${row.field}`}
+                                    >
+                                        <EyeOff className="size-3" />
+                                        {t('Hidden')}
+                                    </span>
+                                )}
                             </dd>
                         </div>
                     ))}

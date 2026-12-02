@@ -6,6 +6,7 @@ use App\Enums\ProductEventType;
 use App\Enums\ProductRequirement;
 use App\Enums\ProductReviewStatus;
 use App\Enums\ProductSealStatus;
+use App\Enums\PublicProfileField;
 use App\Models\Product;
 use App\Models\ProductDocument;
 use App\Models\ProductTemplate;
@@ -101,6 +102,47 @@ test('the public page shows the company details of who places the product on the
             ->missing('supplier'),
         )
         ->assertDontSee($supplier->company_name);
+});
+
+test('the public page leaves out the company details the organization hid', function () {
+    [, $organization, $product] = productWithTemplate();
+    $organization->update([
+        'street' => 'Tramstrasse 66',
+        'city' => 'Münchenstein',
+        'country' => 'CH',
+        'phone' => '+41 61 683 47 57',
+        'email' => 'info@example.ch',
+        'vat_number' => 'CHE-103.107.876',
+        'hidden_public_fields' => [PublicProfileField::Address, PublicProfileField::Phone],
+    ]);
+
+    $this
+        ->get(route('products.public', ['product' => $product->uuid]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('importer.name', $organization->name)
+            ->where('importer.street', null)
+            ->where('importer.city', null)
+            ->where('importer.country', null)
+            ->where('importer.phone', null)
+            ->where('importer.email', 'info@example.ch')
+            ->where('importer.vatNumber', 'CHE-103.107.876'),
+        )
+        ->assertDontSee('Tramstrasse 66')
+        ->assertDontSee('+41 61 683 47 57');
+});
+
+test('the map link is hidden along with the address', function () {
+    [, $organization, $product] = productWithTemplate();
+    $organization->update([
+        'city' => 'Münchenstein',
+        'map_url' => 'https://maps.app.goo.gl/abc123XYZ',
+        'hidden_public_fields' => [PublicProfileField::Address],
+    ]);
+
+    $this
+        ->get(route('products.public', ['product' => $product->uuid]))
+        ->assertInertia(fn (Assert $page) => $page->where('importer.mapUrl', null))
+        ->assertDontSee('abc123XYZ');
 });
 
 test('a uuid nobody holds is not a page', function () {

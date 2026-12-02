@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Organizations;
 
 use App\Enums\DocumentPreviewKind;
+use App\Enums\PublicProfileField;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Organizations\SaveOrganizationLogoRequest;
 use App\Models\Organization;
@@ -26,12 +27,13 @@ class OrganizationLogoController extends Controller
      * company placing them on the market. A supplier's never appears there
      * -- who supplies a product stays theirs -- so only its own members may
      * see it, and anybody else gets a 404 rather than confirmation that the
-     * supplier is here at all.
+     * supplier is here at all. A distributor that hid its logo from product
+     * pages is treated the same way.
      */
     public function show(Request $request, Organization $organization): StreamedResponse
     {
         $path = $organization->logo_path;
-        $public = $organization->isDistributor();
+        $public = $organization->isDistributor() && $organization->showsOnPublicPage(PublicProfileField::Logo);
 
         abort_if($path === null, 404);
         abort_unless($public || $request->user()?->belongsToOrganization($organization), 404);

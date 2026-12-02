@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Organizations;
 
 use App\Enums\Country;
+use App\Enums\PublicProfileField;
 use App\Models\Organization;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -70,7 +71,42 @@ class SaveOrganizationProfileRequest extends FormRequest
                 ? ['sometimes', 'array', 'max:'.self::MAX_PRODUCTION_COUNTRIES]
                 : ['prohibited'],
             'production_countries.*' => ['distinct', Rule::enum(Country::class)],
+            'public_visibility' => ['sometimes', 'array:'.implode(',', array_column(PublicProfileField::cases(), 'value'))],
+            'public_visibility.*' => ['boolean'],
         ];
+    }
+
+    /**
+     * The attributes to save on the organization.
+     *
+     * The form says, for each detail, whether a product's page shows it;
+     * the organization keeps the ones it hides. A detail the form left out
+     * keeps whatever it was.
+     *
+     * @return array<string, mixed>
+     */
+    public function profileAttributes(): array
+    {
+        $attributes = collect($this->validated())->except('public_visibility')->all();
+
+        if (! $this->has('public_visibility')) {
+            return $attributes;
+        }
+
+        /** @var Organization $organization */
+        $organization = $this->route('organization');
+
+        /** @var array<string, mixed> $visibility */
+        $visibility = $this->validated('public_visibility');
+
+        $attributes['hidden_public_fields'] = collect(PublicProfileField::cases())
+            ->filter(fn (PublicProfileField $field): bool => array_key_exists($field->value, $visibility)
+                ? ! filter_var($visibility[$field->value], FILTER_VALIDATE_BOOLEAN)
+                : ! $organization->showsOnPublicPage($field))
+            ->values()
+            ->all();
+
+        return $attributes;
     }
 
     /**

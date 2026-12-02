@@ -9,6 +9,7 @@ use App\Enums\Country;
 use App\Enums\OrganizationPermission;
 use App\Enums\OrganizationRole;
 use App\Enums\OrganizationType;
+use App\Enums\PublicProfileField;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Organizations\DeleteOrganizationRequest;
 use App\Http\Requests\Organizations\SaveOrganizationRequest;
@@ -122,12 +123,17 @@ class OrganizationController extends Controller
      */
     private function toProfileArray(Organization $organization): array
     {
-        $profile = $organization->toPublicProfile();
+        $profile = $organization->toProfile();
 
         return [
             ...$profile,
             'country' => $profile['countryCode'],
             'countryLabel' => $profile['country'],
+            'publicFields' => collect(PublicProfileField::cases())
+                ->filter(fn (PublicProfileField $field): bool => $organization->showsOnPublicPage($field))
+                ->map(fn (PublicProfileField $field): string => $field->value)
+                ->values()
+                ->all(),
             'productionCountries' => $organization->isSupplier()
                 ? ($organization->production_countries?->map(fn (Country $country) => $country->value)->values()->all() ?? [])
                 : null,
