@@ -71,12 +71,14 @@ test('a picture that is not one is sent as it was', function () {
  * of memory is fatal, so a picture too big to decode safely goes as it is.
  */
 test('a picture too big to decode in the memory left is sent as it was', function () {
-    $photo = imagecreatetruecolor(1200, 1200);
+    $photo = imagecreatetruecolor(3000, 3000);
     $png = $this->workspace.'/huge.png';
     imagepng($photo, $png);
+    unset($photo);
 
+    /** PHP refuses a limit below what it has already reserved from the system. */
     $limit = ini_get('memory_limit');
-    ini_set('memory_limit', (string) (memory_get_usage() + 8 * 1024 * 1024));
+    ini_set('memory_limit', (string) (memory_get_usage(true) + 16 * 1024 * 1024));
 
     try {
         $result = AiCopy::image($png, 'image/png', $this->workspace);

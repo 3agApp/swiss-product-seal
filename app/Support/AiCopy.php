@@ -177,7 +177,11 @@ class AiCopy
             return true;
         }
 
-        return $needed < ($limit - memory_get_usage()) / 2;
+        /**
+         * Measured as PHP's own reserve from the system, which is what the
+         * limit is checked against, not the smaller share in use right now.
+         */
+        return $needed < ($limit - memory_get_usage(true)) / 2;
     }
 
     /**
