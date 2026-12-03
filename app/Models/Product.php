@@ -267,7 +267,7 @@ class Product extends Model
     }
 
     /**
-     * Get the other versions of the product, in the order they were added.
+     * Get the other versions of the product, in version order.
      *
      * Empty for a product that has no family.
      *
@@ -279,11 +279,30 @@ class Product extends Model
             return new Collection;
         }
 
-        return Product::query()
+        return self::inVersionOrder(Product::query()
             ->where('product_family_id', $this->product_family_id)
             ->whereKeyNot($this->id)
-            ->orderBy('id')
-            ->get();
+            ->get());
+    }
+
+    /**
+     * Put versions in the order a reader counts them.
+     *
+     * By label, compared naturally so 5 comes before 6 and 7.10 after 7.9,
+     * whatever order they were imported or added in. A version with no
+     * label goes by its name; ties go to the one added first.
+     *
+     * @param  Collection<int, Product>  $versions
+     * @return Collection<int, Product>
+     */
+    public static function inVersionOrder(Collection $versions): Collection
+    {
+        return $versions
+            ->sort(fn (Product $first, Product $second): int => strnatcasecmp(
+                $first->version_label ?? $first->name,
+                $second->version_label ?? $second->name,
+            ) ?: $first->id <=> $second->id)
+            ->values();
     }
 
     /**

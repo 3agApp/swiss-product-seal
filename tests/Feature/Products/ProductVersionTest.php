@@ -9,6 +9,7 @@ use App\Models\LabelBatch;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductDocument;
+use App\Models\ProductFamily;
 use App\Models\ProductTranslation;
 use App\Models\ProductUnit;
 use App\Models\User;
@@ -286,6 +287,34 @@ test('the product page lists its versions and which papers it shares with them',
             ->where('versions.1.is_current', true)
             ->where('product.version_label', 'v2 (2025)')
             ->where('product.documents.0.shared_with', [['id' => $product->id, 'label' => '2024 edition']]));
+});
+
+test('versions are listed in the order they are counted, not the order they were added', function () {
+    [$user, $organization] = newOrganizationMember();
+    $family = ProductFamily::factory()->create();
+
+    $versions = collect(['7.4', '7.10', '7.0', '5', '6'])->mapWithKeys(fn (string $label): array => [
+        $label => Product::factory()->for($organization)->create([
+            'product_family_id' => $family->id,
+            'version_label' => $label,
+            'name' => 'Tigerbox Touch',
+        ]),
+    ]);
+
+    $shared = ProductDocument::factory()->for($versions['7.4'])->ofType(ProductDocumentType::TestReport)->create(['is_public' => true]);
+    $shared->products()->syncWithoutDetaching($versions->except('7.4')->pluck('id'));
+
+    $this->actingAs($user)
+        ->get(route('products.edit', ['current_organization' => $organization->slug, 'product' => $versions['7.4']->id]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('versions', fn ($listed) => collect($listed)->pluck('label')->all() === ['5', '6', '7.0', '7.4', '7.10'])
+            ->where('product.documents.0.shared_with', fn ($listed) => collect($listed)->pluck('label')->all() === ['5', '6', '7.0', '7.10']));
+
+    auth()->logout();
+
+    $this->get(route('products.public', ['product' => $versions['7.4']->uuid]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('otherVersions', fn ($listed) => collect($listed)->pluck('label')->all() === ['5', '6', '7.0', '7.10']));
 });
 
 test('a product without versions lists none', function () {

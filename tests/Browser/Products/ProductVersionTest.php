@@ -5,6 +5,7 @@ use App\Enums\ProductDocumentType;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductDocument;
+use App\Models\ProductFamily;
 use App\Models\User;
 use Illuminate\Support\Facades\Storage;
 
@@ -123,4 +124,26 @@ test('a buyer on one version\'s page finds the other versions by their barcode',
         ->assertSeeIn('@product-version', '2025')
         ->assertSeeIn('@product-ean', '7612345678917')
         ->assertNoJavaScriptErrors();
+});
+
+test('the version switcher counts up from the oldest version, whatever order they were added in', function () {
+    [$user, $organization] = newOrganizationMember();
+    $family = ProductFamily::factory()->create();
+
+    $current = collect(['7.4', '7.10', '7.0', '5', '6'])
+        ->map(fn (string $label): Product => Product::factory()->for($organization)->create([
+            'product_family_id' => $family->id,
+            'version_label' => $label,
+            'name' => 'Tigerbox Touch',
+        ]))
+        ->first();
+
+    $this->actingAs($user);
+
+    $page = visit(route('products.edit', ['current_organization' => $organization->slug, 'product' => $current->id]))
+        ->assertSeeIn('@product-versions', '7.10')
+        ->assertNoJavaScriptErrors();
+
+    expect($page->script('[...document.querySelectorAll(\'[data-test="product-versions"] [data-test^="product-version-"]\')].map((pill) => pill.innerText.trim())'))
+        ->toBe(['5', '6', '7.0', '7.4', '7.10']);
 });

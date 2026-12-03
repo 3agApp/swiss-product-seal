@@ -334,6 +334,76 @@ test('the kind of a chosen file is proposed for the person to confirm', function
         ->assertNoJavaScriptErrors();
 });
 
+test('a kind picked by hand while the guess is on its way is kept', function () {
+    DocumentKindAgent::fake([['guesses' => [
+        ['index' => 0, 'type' => 'declaration_of_conformity', 'confidence' => 'high'],
+        ['index' => 1, 'type' => 'declaration_of_conformity', 'confidence' => 'high'],
+    ]]]);
+
+    [$user, $organization] = newOrganizationMember();
+    $connection = newSupplierConnection($organization);
+
+    $organization->aiSetting()->create([
+        'provider' => AiProvider::Gemini,
+        'model' => AiProvider::Gemini->defaultModel(),
+        'api_key' => 'AIzaSyD-ExampleKeyForTests-0123456789',
+    ]);
+
+    $product = Product::factory()->for($organization)->create([
+        'supplier_connection_id' => $connection->id,
+    ]);
+
+    $this->actingAs($user);
+
+    $page = visit(route('products.edit', [
+        'current_organization' => $organization->slug,
+        'product' => $product->id,
+        'tab' => 'documents',
+    ]))
+        ->click('@upload-documents-button')
+        ->attach('@document-file', aPdfNamed('DoC-2026.pdf'))
+        ->attach('@document-file', aPdfNamed('another-DoC.pdf'))
+        ->assertPresent('@pending-document-type-1')
+        ->assertPresent('@document-review-table');
+
+    /*
+     * Hold the question back in the browser for a moment, as a slow provider
+     * would, so there is time to pick a kind before the answer lands.
+     */
+    $page->script(<<<'JS'
+        (() => {
+            const open = XMLHttpRequest.prototype.open;
+            const send = XMLHttpRequest.prototype.send;
+
+            XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+                this.requestedUrl = String(url);
+
+                return open.call(this, method, url, ...rest);
+            };
+
+            XMLHttpRequest.prototype.send = function (body) {
+                if (this.requestedUrl.includes('/documents/suggestions')) {
+                    setTimeout(() => send.call(this, body), 2000);
+
+                    return;
+                }
+
+                return send.call(this, body);
+            };
+        })()
+        JS);
+
+    $page->click('@guess-document-kinds-button')
+        ->click('@pending-document-type-0')
+        ->click('[role="option"]:has-text("Test report")')
+        /** The answer has landed: the row nobody touched took its guess... */
+        ->assertSeeIn('@pending-document-type-1', 'Declaration of conformity')
+        /** ...and the one picked by hand kept what the person chose. */
+        ->assertSeeIn('@pending-document-type-0', 'Test report')
+        ->assertMissing('@pending-document-guessed-0')
+        ->assertNoJavaScriptErrors();
+});
+
 test('a file the AI cannot place is left for the person to name', function () {
     DocumentKindAgent::fake([['guesses' => [
         ['index' => 0, 'type' => 'unknown', 'confidence' => 'low'],

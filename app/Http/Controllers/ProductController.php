@@ -850,7 +850,7 @@ class ProductController extends Controller
                  * The other versions the paper is filed against as well,
                  * so the page can say a change here is a change there.
                  */
-                'shared_with' => $document->products
+                'shared_with' => Product::inVersionOrder($document->products)
                     ->reject(fn (Product $version): bool => $version->id === $product->id)
                     ->filter(fn (Product $version): bool => in_array($version->id, $visibleVersionIds, true))
                     ->map(fn (Product $version): array => ['id' => $version->id, 'label' => $version->version_label ?? $version->name])
@@ -867,8 +867,8 @@ class ProductController extends Controller
     }
 
     /**
-     * Transform the versions of the product for the frontend, in the order
-     * they were added, the product itself among them.
+     * Transform the versions of the product for the frontend, in version
+     * order, the product itself among them.
      *
      * Empty for a product that has no other versions. Only the versions the
      * viewer may open are listed: a supplier sees the ones assigned to them.
@@ -881,11 +881,10 @@ class ProductController extends Controller
             return [];
         }
 
-        return Product::query()
+        return Product::inVersionOrder(Product::query()
             ->where('product_family_id', $product->product_family_id)
             ->with(['organization', 'supplierConnection'])
-            ->orderBy('id')
-            ->get()
+            ->get())
             ->filter(fn (Product $version): bool => $request->user()->can('view', $version))
             ->map(fn (Product $version): array => [
                 'id' => $version->id,
