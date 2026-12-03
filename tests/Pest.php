@@ -1,5 +1,6 @@
 <?php
 
+use App\Ai\ProviderFiles;
 use App\Enums\OrganizationRole;
 use App\Enums\OrganizationType;
 use App\Models\Brand;
@@ -9,6 +10,10 @@ use App\Models\ProductTemplate;
 use App\Models\SupplierConnection;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
+use Illuminate\Support\Str;
 use Pest\Browser\Api\AwaitableWebpage;
 use Tests\Browser\Support\BufferStreamedResponses;
 use Tests\Browser\Support\IgnoreResizeObserverLoopNotices;
@@ -228,4 +233,113 @@ function kontorEnvelope(array $rows, ?int $total = null): array
         'data' => $rows,
         'errorCode' => null,
     ];
+}
+
+/**
+ * A real PDF that is one page-sized picture of noise, as a scan is.
+ *
+ * Stored uncompressed and at far more than screen resolution, so it is as
+ * heavy as the scans suppliers send and Ghostscript has plenty to take off.
+ * Noise, because it does not compress: the size is all in the pixels.
+ */
+function scannedPdf(int $pixels = 1200, float $inches = 2.0): string
+{
+    $points = (int) round($inches * 72);
+    $content = "q {$points} 0 0 {$points} 0 0 cm /Scan Do Q";
+
+    $objects = [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {$points} {$points}] /Resources << /XObject << /Scan 4 0 R >> >> /Contents 5 0 R >>",
+        "<< /Type /XObject /Subtype /Image /Width {$pixels} /Height {$pixels} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ".($pixels * $pixels * 3)." >>\nstream\n".random_bytes($pixels * $pixels * 3)."\nendstream",
+        '<< /Length '.strlen($content)." >>\nstream\n{$content}\nendstream",
+    ];
+
+    $pdf = "%PDF-1.4\n";
+    $offsets = [];
+
+    foreach ($objects as $index => $object) {
+        $offsets[] = strlen($pdf);
+        $pdf .= ($index + 1)." 0 obj\n{$object}\nendobj\n";
+    }
+
+    $xref = strlen($pdf);
+    $pdf .= 'xref
+0 '.(count($objects) + 1)."\n0000000000 65535 f \n";
+
+    foreach ($offsets as $offset) {
+        $pdf .= sprintf("%010d 00000 n \n", $offset);
+    }
+
+    return $pdf.'trailer
+<< /Size '.(count($objects) + 1)." /Root 1 0 R >>\nstartxref\n{$xref}\n%%EOF\n";
+}
+
+/**
+ * Stand in for Gemini's file API: uploads are named files/upload-1,
+ * files/upload-2 and so on, and every stray request is refused.
+ *
+ * @param  array<int, string>  $states  what a file reports when asked, in turn; the last one repeats
+ */
+function fakeGeminiFiles(array $states = ['ACTIVE']): void
+{
+    /**
+     * Faked once per test: Http keeps the first stub for a URL, so a test
+     * asking for other states after its file's beforeEach only swaps them.
+     */
+    $alreadyFaked = app()->bound('testing.gemini-file-states');
+    app()->instance('testing.gemini-file-states', $states);
+
+    if ($alreadyFaked) {
+        return;
+    }
+
+    $uploads = 0;
+    $asked = 0;
+
+    Sleep::fake();
+    Http::preventStrayRequests();
+
+    Http::fake([
+        ProviderFiles::GEMINI_UPLOAD_URL => function () use (&$uploads) {
+            $uploads++;
+
+            return Http::response(['file' => ['name' => "files/upload-{$uploads}", 'state' => 'PROCESSING']]);
+        },
+        ProviderFiles::GEMINI_FILES_URL.'files/*' => function (Request $request) use (&$asked) {
+            if ($request->method() === 'DELETE') {
+                return Http::response([]);
+            }
+
+            $states = app('testing.gemini-file-states');
+
+            return Http::response(['state' => $states[min($asked++, count($states) - 1)]]);
+        },
+    ]);
+}
+
+/**
+ * Get the names of the files uploaded to the Gemini stand-in, in order.
+ *
+ * @return array<int, string>
+ */
+function geminiUploads(): array
+{
+    return Http::recorded(fn (Request $request): bool => $request->url() === ProviderFiles::GEMINI_UPLOAD_URL)
+        ->map(fn (array $pair): ?string => collect($pair[0]->data())->first(fn (array $part): bool => isset($part['filename']))['filename'] ?? null)
+        ->values()
+        ->all();
+}
+
+/**
+ * Get the Gemini files deleted from the stand-in, by name.
+ *
+ * @return array<int, string>
+ */
+function geminiDeletions(): array
+{
+    return Http::recorded(fn (Request $request): bool => $request->method() === 'DELETE')
+        ->map(fn (array $pair): string => Str::after($pair[0]->url(), ProviderFiles::GEMINI_FILES_URL))
+        ->values()
+        ->all();
 }

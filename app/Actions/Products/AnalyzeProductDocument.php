@@ -4,6 +4,7 @@ namespace App\Actions\Products;
 
 use App\Ai\Agents\SingleDocumentAnalysisAgent;
 use App\Ai\OrganizationProvider;
+use App\Ai\ProviderFiles;
 use App\Enums\AssessmentOverall;
 use App\Enums\AssessmentStatus;
 use App\Enums\FindingCategory;
@@ -19,6 +20,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -48,7 +50,7 @@ class AnalyzeProductDocument
 
     public const string ALREADY_RUNNING = 'already_running';
 
-    public function __construct(private OrganizationProvider $provider)
+    public function __construct(private OrganizationProvider $provider, private ProviderFiles $files)
     {
         //
     }
@@ -64,7 +66,7 @@ class AnalyzeProductDocument
     public static function canRead(ProductDocument $document): bool
     {
         return $document->type->offersAnalysis()
-            && AssessProductDocuments::attachmentFor($document) !== null
+            && AssessProductDocuments::isReadable($document)
             && $document->size <= AssessProductDocuments::SIZE_BUDGET;
     }
 
@@ -166,36 +168,52 @@ class AnalyzeProductDocument
             return;
         }
 
-        $attachment = AssessProductDocuments::attachmentFor($document);
-
-        $prompt = "Product details:\n\n".AssessProductDocuments::productDetailsFor($product)
-            ."\n\nThe attached document is \"{$document->name}\", filed as: {$document->type->value}."
-            ."\n\nAnalyze this document.";
+        $workspace = AssessProductDocuments::workspace();
 
         try {
-            $response = $this->provider->using(
-                $setting,
-                fn (string $provider): mixed => (new SingleDocumentAnalysisAgent(AssessProductDocuments::languageFor($organization)))->prompt(
-                    $prompt,
-                    attachments: [$attachment],
-                    provider: $provider,
-                    model: $setting->model,
-                    timeout: AssessProductDocuments::TIMEOUT,
-                ),
-            );
-        } catch (DecryptException) {
-            $this->fail($analysis, $this->messageFor(AssessProductDocuments::NOT_CONFIGURED));
+            $attachment = AssessProductDocuments::attachmentFor($document, $workspace);
 
-            return;
-        } catch (Throwable $exception) {
-            report($exception);
+            if ($attachment === null) {
+                $this->fail($analysis, $this->messageFor(self::MISSING));
 
-            $this->fail($analysis, __('The AI provider did not answer. Try again in a few minutes.'));
+                return;
+            }
 
-            return;
+            $prompt = "Product details:\n\n".AssessProductDocuments::productDetailsFor($product)
+                ."\n\nThe attached document is \"{$document->name}\", filed as: {$document->type->value}."
+                ."\n\nAnalyze this document.";
+
+            try {
+                $response = $this->provider->using(
+                    $setting,
+                    fn (string $provider): mixed => $this->files->using(
+                        $setting,
+                        [$attachment],
+                        fn (array $sendable): mixed => (new SingleDocumentAnalysisAgent(AssessProductDocuments::languageFor($organization)))->prompt(
+                            $prompt,
+                            attachments: $sendable,
+                            provider: $provider,
+                            model: $setting->model,
+                            timeout: AssessProductDocuments::TIMEOUT,
+                        ),
+                    ),
+                );
+            } catch (DecryptException) {
+                $this->fail($analysis, $this->messageFor(AssessProductDocuments::NOT_CONFIGURED));
+
+                return;
+            } catch (Throwable $exception) {
+                report($exception);
+
+                $this->fail($analysis, __('The AI provider did not answer. Try again in a few minutes.'));
+
+                return;
+            }
+
+            $this->complete($analysis, $document, $response);
+        } finally {
+            File::deleteDirectory($workspace);
         }
-
-        $this->complete($analysis, $document, $response);
     }
 
     /**
@@ -347,7 +365,7 @@ class AnalyzeProductDocument
     {
         return match (true) {
             ! $document->type->offersAnalysis() => self::NOT_OFFERED,
-            AssessProductDocuments::attachmentFor($document) === null => self::UNSUPPORTED,
+            ! AssessProductDocuments::isReadable($document) => self::UNSUPPORTED,
             $document->size > AssessProductDocuments::SIZE_BUDGET => self::TOO_LARGE,
             ! Storage::disk(ProductDocument::DISK)->exists($document->path) => self::MISSING,
             default => null,

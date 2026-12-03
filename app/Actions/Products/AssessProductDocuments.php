@@ -4,6 +4,8 @@ namespace App\Actions\Products;
 
 use App\Ai\Agents\DocumentAssessmentAgent;
 use App\Ai\OrganizationProvider;
+use App\Ai\ProviderFiles;
+use App\Enums\AiProvider;
 use App\Enums\AssessmentOverall;
 use App\Enums\AssessmentStatus;
 use App\Enums\FindingCategory;
@@ -12,19 +14,22 @@ use App\Enums\Locale;
 use App\Enums\ProductEventType;
 use App\Jobs\RunProductAssessment;
 use App\Models\Organization;
+use App\Models\OrganizationAiSetting;
 use App\Models\Product;
 use App\Models\ProductAssessment;
 use App\Models\ProductAssessmentFinding;
 use App\Models\ProductDocument;
 use App\Models\ProductTranslation;
 use App\Models\User;
+use App\Support\AiCopy;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use Laravel\Ai\Files\Document;
-use Laravel\Ai\Files\Image;
+use Laravel\Ai\Files\LocalDocument;
+use Laravel\Ai\Files\LocalImage;
 use Throwable;
 
 /**
@@ -57,6 +62,29 @@ class AssessProductDocuments
     public const int SIZE_BUDGET = 14 * 1024 * 1024;
 
     /**
+     * How long one run may spend making lighter copies of its papers, in
+     * seconds, before it sends the rest as they are.
+     */
+    public const int COMPRESSION_SECONDS = 60;
+
+    /**
+     * The most file content one run sends to a provider that takes uploads,
+     * in bytes.
+     *
+     * Uploaded papers do not count against a request's size, so this is a
+     * guard against a run the model could never read in one go rather than
+     * a limit of the transport.
+     */
+    public const int UPLOADED_SIZE_BUDGET = 100 * 1024 * 1024;
+
+    /**
+     * The pictures the providers take.
+     *
+     * @var array<int, string>
+     */
+    public const array READABLE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
+    /**
      * How long a run may sit queued or running before it is given up on.
      *
      * Well past the job's own timeout. A run older than this was lost -- a
@@ -83,7 +111,7 @@ class AssessProductDocuments
 
     public const string ALREADY_RUNNING = 'already_running';
 
-    public function __construct(private OrganizationProvider $provider)
+    public function __construct(private OrganizationProvider $provider, private ProviderFiles $files)
     {
         //
     }
@@ -208,7 +236,23 @@ class AssessProductDocuments
             return;
         }
 
-        [$sent, $attachments, $skipped] = $this->attachmentsFor($product);
+        $workspace = self::workspace();
+
+        try {
+            $this->runWith($assessment, $product, $setting, $workspace);
+        } finally {
+            File::deleteDirectory($workspace);
+        }
+    }
+
+    /**
+     * Send the papers, copied into the workspace, and write down the answer.
+     */
+    private function runWith(ProductAssessment $assessment, Product $product, OrganizationAiSetting $setting, string $workspace): void
+    {
+        $organization = $assessment->organization;
+
+        [$sent, $attachments, $skipped] = $this->attachmentsFor($product, self::budgetFor($setting->provider), $workspace);
 
         $previous = $assessment->previousAssessment?->findings()->get()->values()->all() ?? [];
 
@@ -220,12 +264,16 @@ class AssessProductDocuments
         try {
             $response = $this->provider->using(
                 $setting,
-                fn (string $provider): mixed => (new DocumentAssessmentAgent(self::languageFor($organization)))->prompt(
-                    $this->promptFor($product, $sent, $skipped, $assessment->previousAssessment, $previous),
-                    attachments: $attachments,
-                    provider: $provider,
-                    model: $setting->model,
-                    timeout: self::TIMEOUT,
+                fn (string $provider): mixed => $this->files->using(
+                    $setting,
+                    $attachments,
+                    fn (array $sendable): mixed => (new DocumentAssessmentAgent(self::languageFor($organization)))->prompt(
+                        $this->promptFor($product, $sent, $skipped, $assessment->previousAssessment, $previous),
+                        attachments: $sendable,
+                        provider: $provider,
+                        model: $setting->model,
+                        timeout: self::TIMEOUT,
+                    ),
                 ),
             );
         } catch (DecryptException) {
@@ -358,36 +406,46 @@ class AssessProductDocuments
      * evidence: sent along, they crowd out the packaging close-ups that
      * answer whether a marking is there.
      *
-     * @return array{0: array<int, array{id: int, name: string, type: string, mime_type: string, size: int}>, 1: array<int, Document|Image>, 2: array<int, array{id: int, name: string, reason: string}>}
+     * @return array{0: array<int, array{id: int, name: string, type: string, mime_type: string, size: int}>, 1: array<int, LocalDocument|LocalImage>, 2: array<int, array{id: int, name: string, reason: string}>}
      */
-    private function attachmentsFor(Product $product): array
+    private function attachmentsFor(Product $product, int $budget, string $workspace): array
     {
         $sent = [];
         $attachments = [];
         $skipped = [];
-        $budget = self::SIZE_BUDGET;
+        $compressUntil = microtime(true) + self::COMPRESSION_SECONDS;
 
         foreach ($product->documents->sortBy('id') as $document) {
             if (! $document->type->offersAnalysis()) {
                 continue;
             }
 
-            $attachment = self::attachmentFor($document);
-
             $reason = match (true) {
-                $attachment === null => self::SKIPPED_UNSUPPORTED,
+                ! self::isReadable($document) => self::SKIPPED_UNSUPPORTED,
                 ! Storage::disk(ProductDocument::DISK)->exists($document->path) => self::SKIPPED_MISSING,
-                $document->size > $budget => self::SKIPPED_OVER_BUDGET,
                 default => null,
             };
 
-            if ($reason !== null) {
-                $skipped[] = ['id' => $document->id, 'name' => $document->name, 'reason' => $reason];
+            /**
+             * Each copy gets only what is left of the time set aside for
+             * them, and past it the rest go as they are: a paper that may
+             * not fit beats a run the queue gives up on.
+             */
+            $compressSeconds = min(AiCopy::PDF_TIMEOUT_SECONDS, (int) floor($compressUntil - microtime(true)));
+            $attachment = $reason === null ? self::attachmentFor($document, $workspace, $compressSeconds) : null;
+            $sentSize = $attachment !== null ? (int) filesize($attachment->path) : 0;
+
+            if ($reason === null && $sentSize > $budget) {
+                $reason = self::SKIPPED_OVER_BUDGET;
+            }
+
+            if ($reason !== null || $attachment === null) {
+                $skipped[] = ['id' => $document->id, 'name' => $document->name, 'reason' => $reason ?? self::SKIPPED_MISSING];
 
                 continue;
             }
 
-            $budget -= $document->size;
+            $budget -= $sentSize;
 
             $sent[] = [
                 'id' => $document->id,
@@ -404,23 +462,92 @@ class AssessProductDocuments
     }
 
     /**
-     * Get the paper as something the provider can read, or null if it is a
-     * kind of file the providers do not take -- a Word or Excel file.
+     * Get the most file content one run may send to the given provider, in
+     * bytes: far more when papers are uploaded than when they ride inside
+     * the request.
+     */
+    public static function budgetFor(AiProvider $provider): int
+    {
+        return $provider->uploadsAttachments() ? self::UPLOADED_SIZE_BUDGET : self::SIZE_BUDGET;
+    }
+
+    /**
+     * Determine if the paper is a kind of file the providers take: a PDF or
+     * a picture, and not a Word or Excel file.
+     *
+     * Cheap, so it can be asked for every row of a page; attachmentFor()
+     * is what reads and shrinks the file.
+     */
+    public static function isReadable(ProductDocument $document): bool
+    {
+        return $document->mime_type === 'application/pdf'
+            || in_array($document->mime_type, self::READABLE_IMAGE_TYPES, true);
+    }
+
+    /**
+     * Make a scratch folder for one run's copies of its papers. Whoever
+     * makes it deletes it, whatever happens.
+     */
+    public static function workspace(): string
+    {
+        $workspace = sys_get_temp_dir().'/ai-papers-'.Str::random(20);
+
+        File::ensureDirectoryExists($workspace);
+
+        return $workspace;
+    }
+
+    /**
+     * Get a lighter copy of the paper for the provider to read, written into
+     * the workspace, or null if it is not a kind the providers take or its
+     * file is gone.
+     *
+     * Copied out of storage as a stream and handed on as a path, so a run
+     * never holds its papers in memory: the request reads each from disk
+     * as it goes.
      *
      * Shared with AnalyzeProductDocument, so one paper read alone is sent
      * exactly as it is when read with the rest.
+     *
+     * @param  int  $compressSeconds  how long a PDF's copy may take; less than one sends the paper as stored
      */
-    public static function attachmentFor(ProductDocument $document): Document|Image|null
+    public static function attachmentFor(ProductDocument $document, string $workspace, int $compressSeconds = AiCopy::PDF_TIMEOUT_SECONDS): LocalDocument|LocalImage|null
     {
-        return match (true) {
-            $document->mime_type === 'application/pdf' => Document::fromStorage($document->path, ProductDocument::DISK)
-                ->withMimeType('application/pdf')
-                ->as($document->name),
-            in_array($document->mime_type, ['image/jpeg', 'image/png', 'image/webp', 'image/gif'], true) => Image::fromStorage($document->path, ProductDocument::DISK)
-                ->withMimeType($document->mime_type)
-                ->as($document->name),
-            default => null,
-        };
+        if (! self::isReadable($document)) {
+            return null;
+        }
+
+        $stream = Storage::disk(ProductDocument::DISK)->readStream($document->path);
+
+        if (! is_resource($stream)) {
+            return null;
+        }
+
+        $original = $workspace.'/'.Str::random(20);
+        $target = fopen($original, 'w');
+
+        try {
+            if ($target === false || stream_copy_to_stream($stream, $target) === false) {
+                return null;
+            }
+        } finally {
+            fclose($stream);
+
+            if (is_resource($target)) {
+                fclose($target);
+            }
+        }
+
+        if ($document->mime_type === 'application/pdf') {
+            return (new LocalDocument(AiCopy::pdf($original, $workspace, $compressSeconds), 'application/pdf'))
+                ->as($document->name);
+        }
+
+        [$path, $mimeType] = $compressSeconds > 0
+            ? AiCopy::image($original, $document->mime_type, $workspace)
+            : [$original, $document->mime_type];
+
+        return (new LocalImage($path, $mimeType))->as($document->name);
     }
 
     /**

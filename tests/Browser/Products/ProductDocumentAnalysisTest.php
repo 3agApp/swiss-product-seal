@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
     Storage::fake(ProductDocument::DISK);
+    /** Gemini papers are uploaded to the provider: never for real here. */
+    fakeGeminiFiles();
 });
 
 /**
