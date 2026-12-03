@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
-use Laravel\Ai\Files\StoredDocument;
+use Laravel\Ai\Files\Document;
 use Laravel\Ai\Prompts\AgentPrompt;
 
 beforeEach(function () {
@@ -159,7 +159,7 @@ test('the run sends only that document and records the verdict, facts and findin
         ->and($product->events()->where('type', ProductEventType::DocumentAnalysisCompleted)->exists())->toBeTrue();
 
     SingleDocumentAnalysisAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 1
-        && $prompt->attachments[0] instanceof StoredDocument
+        && $prompt->attachments[0] instanceof Document
         && $prompt->contains('Wooden Stacking Rings')
         && $prompt->contains('EN71-3 report.pdf')
         && $prompt->contains('test_report')

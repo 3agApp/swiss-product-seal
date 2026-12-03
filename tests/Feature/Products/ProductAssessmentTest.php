@@ -23,8 +23,8 @@ use App\Models\User;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Laravel\Ai\Files\Document;
 use Laravel\Ai\Files\Image;
-use Laravel\Ai\Files\StoredDocument;
 use Laravel\Ai\Prompts\AgentPrompt;
 
 const ASSESSMENT_KEY = 'AIzaSyD-AssessmentKeyForTests-0123456789';
@@ -158,7 +158,7 @@ test('the run reads the PDFs and images and records what it found against the ri
         ->and($product->events()->where('type', ProductEventType::AssessmentCompleted)->exists())->toBeTrue();
 
     DocumentAssessmentAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 2
-        && $prompt->attachments[0] instanceof StoredDocument
+        && $prompt->attachments[0] instanceof Document
         && $prompt->attachments[1] instanceof Image
         && $prompt->contains('Magnetic Building Set')
         && $prompt->contains('materials.xlsx'));
@@ -171,6 +171,7 @@ test('close-ups of the packaging are sent to the model as images, and it is told
     fileAssessedDocument($product, 'box-back.jpg', 'image/jpeg', ProductDocumentType::PackagingCloseUp);
     $oversized = fileAssessedDocument($product, 'box-side.png', 'image/png', ProductDocumentType::PackagingCloseUp);
     $oversized->update(['size' => AssessProductDocuments::SIZE_BUDGET + 1]);
+    Storage::disk(ProductDocument::DISK)->put($oversized->path, str_repeat('x', AssessProductDocuments::SIZE_BUDGET + 1));
 
     DocumentAssessmentAgent::fake([assessmentAnswer(documentIndex: 1)])->preventStrayPrompts();
 
@@ -189,6 +190,41 @@ test('close-ups of the packaging are sent to the model as images, and it is told
         && $prompt->attachments[1] instanceof Image
         && $prompt->contains('1. box-back.jpg -- filed as: packaging_closeup')
         && str_contains((string) $prompt->agent->instructions(), 'packaging_closeup'));
+});
+
+/**
+ * Scans are heavy. Sent as stored, two of them already filled a run; sent as
+ * lighter copies, both are read and neither is listed as skipped.
+ */
+test('scans too heavy to send together as stored are sent as lighter copies', function () {
+    [$user, $organization, $product] = reviewerWithDocumentAnalysis();
+
+    $scans = collect(['EN71-1-report.pdf', 'EN71-3-report.pdf'])->map(function (string $name) use ($product): ProductDocument {
+        $document = fileAssessedDocument($product, $name, 'application/pdf', ProductDocumentType::TestReport);
+        $bytes = scannedPdf(pixels: 1750);
+
+        Storage::disk(ProductDocument::DISK)->put($document->path, $bytes);
+        $document->update(['size' => strlen($bytes)]);
+
+        return $document;
+    });
+
+    expect($scans->sum('size'))->toBeGreaterThan(AssessProductDocuments::SIZE_BUDGET);
+
+    DocumentAssessmentAgent::fake([assessmentAnswer()])->preventStrayPrompts();
+
+    $this->actingAs($user);
+
+    startAssessment($organization, $product)->assertSessionHasNoErrors();
+
+    $assessment = $product->assessments()->sole();
+
+    expect(array_column($assessment->documents, 'name'))->toBe(['EN71-1-report.pdf', 'EN71-3-report.pdf'])
+        ->and($assessment->skipped_documents)->toBe([]);
+
+    DocumentAssessmentAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 2
+        && $prompt->attachments->every(fn (Document $attachment): bool => str_starts_with($attachment->content(), '%PDF-')
+            && strlen($attachment->content()) < intdiv($scans->first()->size, 4)));
 });
 
 /**

@@ -229,3 +229,43 @@ function kontorEnvelope(array $rows, ?int $total = null): array
         'errorCode' => null,
     ];
 }
+
+/**
+ * A real PDF that is one page-sized picture of noise, as a scan is.
+ *
+ * Stored uncompressed and at far more than screen resolution, so it is as
+ * heavy as the scans suppliers send and Ghostscript has plenty to take off.
+ * Noise, because it does not compress: the size is all in the pixels.
+ */
+function scannedPdf(int $pixels = 1200, float $inches = 2.0): string
+{
+    $points = (int) round($inches * 72);
+    $content = "q {$points} 0 0 {$points} 0 0 cm /Scan Do Q";
+
+    $objects = [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {$points} {$points}] /Resources << /XObject << /Scan 4 0 R >> >> /Contents 5 0 R >>",
+        "<< /Type /XObject /Subtype /Image /Width {$pixels} /Height {$pixels} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ".($pixels * $pixels * 3)." >>\nstream\n".random_bytes($pixels * $pixels * 3)."\nendstream",
+        '<< /Length '.strlen($content)." >>\nstream\n{$content}\nendstream",
+    ];
+
+    $pdf = "%PDF-1.4\n";
+    $offsets = [];
+
+    foreach ($objects as $index => $object) {
+        $offsets[] = strlen($pdf);
+        $pdf .= ($index + 1)." 0 obj\n{$object}\nendobj\n";
+    }
+
+    $xref = strlen($pdf);
+    $pdf .= 'xref
+0 '.(count($objects) + 1)."\n0000000000 65535 f \n";
+
+    foreach ($offsets as $offset) {
+        $pdf .= sprintf("%010d 00000 n \n", $offset);
+    }
+
+    return $pdf.'trailer
+<< /Size '.(count($objects) + 1)." /Root 1 0 R >>\nstartxref\n{$xref}\n%%EOF\n";
+}

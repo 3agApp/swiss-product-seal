@@ -64,7 +64,7 @@ class AnalyzeProductDocument
     public static function canRead(ProductDocument $document): bool
     {
         return $document->type->offersAnalysis()
-            && AssessProductDocuments::attachmentFor($document) !== null
+            && AssessProductDocuments::isReadable($document)
             && $document->size <= AssessProductDocuments::SIZE_BUDGET;
     }
 
@@ -167,6 +167,12 @@ class AnalyzeProductDocument
         }
 
         $attachment = AssessProductDocuments::attachmentFor($document);
+
+        if ($attachment === null) {
+            $this->fail($analysis, $this->messageFor(self::MISSING));
+
+            return;
+        }
 
         $prompt = "Product details:\n\n".AssessProductDocuments::productDetailsFor($product)
             ."\n\nThe attached document is \"{$document->name}\", filed as: {$document->type->value}."
@@ -347,7 +353,7 @@ class AnalyzeProductDocument
     {
         return match (true) {
             ! $document->type->offersAnalysis() => self::NOT_OFFERED,
-            AssessProductDocuments::attachmentFor($document) === null => self::UNSUPPORTED,
+            ! AssessProductDocuments::isReadable($document) => self::UNSUPPORTED,
             $document->size > AssessProductDocuments::SIZE_BUDGET => self::TOO_LARGE,
             ! Storage::disk(ProductDocument::DISK)->exists($document->path) => self::MISSING,
             default => null,

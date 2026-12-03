@@ -18,11 +18,14 @@ use App\Models\ProductAssessmentFinding;
 use App\Models\ProductDocument;
 use App\Models\ProductTranslation;
 use App\Models\User;
+use App\Support\AiCopy;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Laravel\Ai\Files\Base64Document;
+use Laravel\Ai\Files\Base64Image;
 use Laravel\Ai\Files\Document;
 use Laravel\Ai\Files\Image;
 use Throwable;
@@ -55,6 +58,19 @@ class AssessProductDocuments
      * reviewer can see what was not read.
      */
     public const int SIZE_BUDGET = 14 * 1024 * 1024;
+
+    /**
+     * How long one run may spend making lighter copies of its papers, in
+     * seconds, before it sends the rest as they are.
+     */
+    public const int COMPRESSION_SECONDS = 60;
+
+    /**
+     * The pictures the providers take.
+     *
+     * @var array<int, string>
+     */
+    public const array READABLE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
     /**
      * How long a run may sit queued or running before it is given up on.
@@ -366,28 +382,37 @@ class AssessProductDocuments
         $attachments = [];
         $skipped = [];
         $budget = self::SIZE_BUDGET;
+        $compressUntil = microtime(true) + self::COMPRESSION_SECONDS;
 
         foreach ($product->documents->sortBy('id') as $document) {
             if (! $document->type->offersAnalysis()) {
                 continue;
             }
 
-            $attachment = self::attachmentFor($document);
-
             $reason = match (true) {
-                $attachment === null => self::SKIPPED_UNSUPPORTED,
+                ! self::isReadable($document) => self::SKIPPED_UNSUPPORTED,
                 ! Storage::disk(ProductDocument::DISK)->exists($document->path) => self::SKIPPED_MISSING,
-                $document->size > $budget => self::SKIPPED_OVER_BUDGET,
                 default => null,
             };
 
-            if ($reason !== null) {
-                $skipped[] = ['id' => $document->id, 'name' => $document->name, 'reason' => $reason];
+            /**
+             * Past the time set aside for it, the rest go as they are: a
+             * paper that may not fit beats a run the queue gives up on.
+             */
+            $attachment = $reason === null ? self::attachmentFor($document, compress: microtime(true) < $compressUntil) : null;
+            $sentSize = $attachment !== null ? strlen($attachment->content()) : 0;
+
+            if ($reason === null && $sentSize > $budget) {
+                $reason = self::SKIPPED_OVER_BUDGET;
+            }
+
+            if ($reason !== null || $attachment === null) {
+                $skipped[] = ['id' => $document->id, 'name' => $document->name, 'reason' => $reason ?? self::SKIPPED_MISSING];
 
                 continue;
             }
 
-            $budget -= $document->size;
+            $budget -= $sentSize;
 
             $sent[] = [
                 'id' => $document->id,
@@ -404,23 +429,46 @@ class AssessProductDocuments
     }
 
     /**
-     * Get the paper as something the provider can read, or null if it is a
-     * kind of file the providers do not take -- a Word or Excel file.
+     * Determine if the paper is a kind of file the providers take: a PDF or
+     * a picture, and not a Word or Excel file.
+     *
+     * Cheap, so it can be asked for every row of a page; attachmentFor()
+     * is what reads and shrinks the file.
+     */
+    public static function isReadable(ProductDocument $document): bool
+    {
+        return $document->mime_type === 'application/pdf'
+            || in_array($document->mime_type, self::READABLE_IMAGE_TYPES, true);
+    }
+
+    /**
+     * Get a lighter copy of the paper for the provider to read, or null if
+     * it is not a kind the providers take or its file is gone.
      *
      * Shared with AnalyzeProductDocument, so one paper read alone is sent
      * exactly as it is when read with the rest.
      */
-    public static function attachmentFor(ProductDocument $document): Document|Image|null
+    public static function attachmentFor(ProductDocument $document, bool $compress = true): Base64Document|Base64Image|null
     {
-        return match (true) {
-            $document->mime_type === 'application/pdf' => Document::fromStorage($document->path, ProductDocument::DISK)
-                ->withMimeType('application/pdf')
-                ->as($document->name),
-            in_array($document->mime_type, ['image/jpeg', 'image/png', 'image/webp', 'image/gif'], true) => Image::fromStorage($document->path, ProductDocument::DISK)
-                ->withMimeType($document->mime_type)
-                ->as($document->name),
-            default => null,
-        };
+        if (! self::isReadable($document)) {
+            return null;
+        }
+
+        $bytes = Storage::disk(ProductDocument::DISK)->get($document->path);
+
+        if ($bytes === null) {
+            return null;
+        }
+
+        if ($document->mime_type === 'application/pdf') {
+            return Document::fromString($compress ? AiCopy::pdf($bytes) : $bytes, 'application/pdf')
+                ->as($document->name);
+        }
+
+        [$bytes, $mimeType] = $compress ? AiCopy::image($bytes, $document->mime_type) : [$bytes, $document->mime_type];
+
+        return Image::fromBase64(base64_encode($bytes), $mimeType)
+            ->as($document->name);
     }
 
     /**

@@ -992,7 +992,7 @@ class Watermark
      * Get the Ghostscript binary: the configured one, or whichever the PATH
      * or the usual places turn up.
      */
-    protected static function ghostscript(): string
+    public static function ghostscript(): string
     {
         $configured = config('services.ghostscript.binary');
 
