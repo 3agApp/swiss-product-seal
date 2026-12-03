@@ -4,6 +4,7 @@ use App\Ai\Agents\DocumentKindAgent;
 use App\Enums\AiProvider;
 use App\Enums\OrganizationRole;
 use App\Enums\SupplierConnectionStatus;
+use App\Http\Requests\Products\SaveProductDocumentRequest;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\User;
@@ -103,6 +104,19 @@ test('every file name is put to the provider, and nothing else is', function () 
 
     DocumentKindAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->contains('EN71-1_test_report.pdf')
         && $prompt->contains('packaging.jpg'));
+});
+
+test('a full batch of files is given time to be sorted', function () {
+    DocumentKindAgent::fake([guessesFor(['test_report'])]);
+
+    [$user, $organization, $product] = distributorWithAiProvider();
+
+    $this->actingAs($user);
+
+    askForKinds($organization, $product, ['EN71-1_test_report.pdf'])->assertOk();
+
+    /** About two seconds per file, measured against a real provider. */
+    DocumentKindAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->timeout >= 2 * SaveProductDocumentRequest::MAX_FILES);
 });
 
 test('an answer that is short still lines up with the files it was about', function () {

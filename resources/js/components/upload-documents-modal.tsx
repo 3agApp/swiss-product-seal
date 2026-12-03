@@ -340,7 +340,17 @@ export default function UploadDocumentsModal({
                         );
                         const guess = response.guesses[position];
 
-                        if (position === -1 || guess === undefined) {
+                        /*
+                         * Every row asked about had no kind when the
+                         * question went out, so one that has a kind now
+                         * was picked by hand while the answer was on its
+                         * way. The person's choice outranks the guess.
+                         */
+                        if (
+                            position === -1 ||
+                            guess === undefined ||
+                            row.type !== undefined
+                        ) {
                             return row;
                         }
 

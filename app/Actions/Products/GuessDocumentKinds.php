@@ -27,11 +27,16 @@ class GuessDocumentKinds
     /**
      * How long to wait on the provider, in seconds.
      *
-     * Short on purpose. This fills in a dropdown that somebody is sitting
-     * and looking at, and past about ten seconds it is faster to pick the
-     * kinds by hand than to keep waiting.
+     * Long enough for a full batch. The answer takes about two seconds per
+     * file, so twenty files -- the most one upload holds -- need around
+     * forty; at ten seconds anything past five files timed out and every
+     * row came back empty, which is worse than a wait behind a spinner.
+     *
+     * Kept under the web server's own sixty-second cut-off, so a provider
+     * that never answers still ends in the "pick them yourself" notice
+     * rather than a gateway error.
      */
-    private const int TIMEOUT = 10;
+    private const int TIMEOUT = 45;
 
     public function __construct(private OrganizationProvider $provider)
     {
