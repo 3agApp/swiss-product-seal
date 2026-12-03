@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Actions\Products\AssessProductDocuments;
+use App\Ai\ProviderFiles;
 use App\Models\ProductAssessment;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -31,7 +32,7 @@ class RunProductAssessment implements ShouldQueue
      * uploaded and the provider to answer, so the action's own
      * timeout is the one that fires and the run is marked failed properly.
      */
-    public int $timeout = AssessProductDocuments::COMPRESSION_SECONDS + AssessProductDocuments::UPLOAD_SECONDS + AssessProductDocuments::TIMEOUT + 30;
+    public int $timeout = AssessProductDocuments::COMPRESSION_SECONDS + ProviderFiles::UPLOAD_SECONDS + AssessProductDocuments::TIMEOUT + 30;
 
     /**
      * Create a new job instance.

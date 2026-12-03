@@ -9,12 +9,11 @@ use App\Models\Product;
 use App\Models\ProductAssessment;
 use App\Models\ProductDocument;
 use Illuminate\Support\Facades\Storage;
-use Laravel\Ai\Files;
 
 beforeEach(function () {
     Storage::fake(ProductDocument::DISK);
     /** Gemini papers are uploaded to the provider: never for real here. */
-    Files::fake();
+    fakeGeminiFiles();
 });
 
 /**

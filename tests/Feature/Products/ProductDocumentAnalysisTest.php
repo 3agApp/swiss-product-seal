@@ -23,15 +23,13 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
-use Laravel\Ai\Contracts\Files\StorableFile;
-use Laravel\Ai\Files;
 use Laravel\Ai\Files\ProviderDocument;
 use Laravel\Ai\Prompts\AgentPrompt;
 
 beforeEach(function () {
     Storage::fake(ProductDocument::DISK);
     /** Gemini papers are uploaded to the provider: never for real here. */
-    Files::fake();
+    fakeGeminiFiles();
 });
 
 /**
@@ -170,8 +168,8 @@ test('the run sends only that document and records the verdict, facts and findin
         && ! $prompt->contains('other.pdf'));
 
     /** The paper went to Gemini's file store for the one call, and was taken back. */
-    Files::assertStored(fn (StorableFile $file): bool => $file->name() === 'EN71-3 report.pdf');
-    Files::assertDeleted(Files::fakeId('EN71-3 report.pdf'));
+    expect(geminiUploads())->toBe(['EN71-3 report.pdf'])
+        ->and(geminiDeletions())->toBe(['files/upload-1']);
 });
 
 test('made-up enums, impossible dates and a bogus document type are dropped', function () {

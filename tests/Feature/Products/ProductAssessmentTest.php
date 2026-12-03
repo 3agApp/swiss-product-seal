@@ -21,14 +21,14 @@ use App\Models\Product;
 use App\Models\ProductAssessment;
 use App\Models\ProductDocument;
 use App\Models\User;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
 use Illuminate\Testing\TestResponse;
-use Laravel\Ai\Contracts\Files\StorableFile;
-use Laravel\Ai\Files;
-use Laravel\Ai\Files\Base64Document;
 use Laravel\Ai\Files\Document;
 use Laravel\Ai\Files\Image;
+use Laravel\Ai\Files\LocalDocument;
 use Laravel\Ai\Files\ProviderDocument;
 use Laravel\Ai\Files\ProviderImage;
 use Laravel\Ai\Prompts\AgentPrompt;
@@ -38,7 +38,7 @@ const ASSESSMENT_KEY = 'AIzaSyD-AssessmentKeyForTests-0123456789';
 beforeEach(function () {
     Storage::fake(ProductDocument::DISK);
     /** Gemini papers are uploaded to the provider: never for real here. */
-    Files::fake();
+    fakeGeminiFiles();
 });
 
 /**
@@ -220,6 +220,8 @@ test('scans too heavy to send together as stored are sent as lighter copies', fu
 
     expect($scans->sum('size'))->toBeGreaterThan(AssessProductDocuments::SIZE_BUDGET);
 
+    $scratchFoldersBefore = glob(sys_get_temp_dir().'/ai-papers-*');
+
     DocumentAssessmentAgent::fake([assessmentAnswer()])->preventStrayPrompts();
 
     $this->actingAs($user);
@@ -232,8 +234,10 @@ test('scans too heavy to send together as stored are sent as lighter copies', fu
         ->and($assessment->skipped_documents)->toBe([]);
 
     DocumentAssessmentAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 2
-        && $prompt->attachments->every(fn (Document $attachment): bool => str_starts_with($attachment->content(), '%PDF-')
-            && strlen($attachment->content()) < intdiv($scans->first()->size, 4)));
+        && $prompt->attachments->every(fn (Document $attachment): bool => $attachment instanceof LocalDocument));
+
+    /** The copies went in the run's scratch folder, which it cleared after. */
+    expect(glob(sys_get_temp_dir().'/ai-papers-*'))->toBe($scratchFoldersBefore);
 });
 
 /**
@@ -353,20 +357,16 @@ test('papers are uploaded to Gemini, read from there, and deleted afterwards', f
         ->and($assessment->skipped_documents)->toBe([])
         ->and($assessment->findings()->sole()->product_document_id)->toBe($declaration->id);
 
-    Files::assertStored(fn (StorableFile $file): bool => $file->name() === 'DoC.pdf');
-    Files::assertStored(fn (StorableFile $file): bool => $file->name() === 'box-back.jpg');
-    Files::assertStored(fn (StorableFile $file): bool => $file->name() === 'EN71-report.pdf');
+    expect(geminiUploads())->toBe(['DoC.pdf', 'box-back.jpg', 'EN71-report.pdf']);
 
     /** Gemini reads a file only by its full address, not by the name it gave it. */
     DocumentAssessmentAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 3
         && $prompt->attachments[0] instanceof ProviderDocument
-        && $prompt->attachments[0]->id === ProviderFiles::GEMINI_FILES_URL.Files::fakeId('DoC.pdf')
+        && $prompt->attachments[0]->id === ProviderFiles::GEMINI_FILES_URL.'files/upload-1'
         && $prompt->attachments[1] instanceof ProviderImage
         && $prompt->attachments[2] instanceof ProviderDocument);
 
-    Files::assertDeleted(Files::fakeId('DoC.pdf'));
-    Files::assertDeleted(Files::fakeId('box-back.jpg'));
-    Files::assertDeleted(Files::fakeId('EN71-report.pdf'));
+    expect(geminiDeletions())->toBe(['files/upload-1', 'files/upload-2', 'files/upload-3']);
 });
 
 test('uploaded papers are deleted even when the provider does not answer', function () {
@@ -384,7 +384,49 @@ test('uploaded papers are deleted even when the provider does not answer', funct
 
     expect($product->assessments()->sole()->status)->toBe(AssessmentStatus::Failed);
 
-    Files::assertDeleted(Files::fakeId('DoC.pdf'));
+    expect(geminiDeletions())->toBe(['files/upload-1']);
+});
+
+/**
+ * A long PDF can still be processing just after its upload, and Gemini
+ * refuses a prompt that refers to it before it is ready.
+ */
+test('the run waits for Gemini to finish processing an upload before asking', function () {
+    fakeGeminiFiles(['PROCESSING', 'PROCESSING', 'ACTIVE']);
+
+    [$user, $organization, $product] = reviewerWithDocumentAnalysis();
+
+    fileAssessedDocument($product, 'DoC.pdf', 'application/pdf', ProductDocumentType::DeclarationOfConformity);
+
+    DocumentAssessmentAgent::fake([assessmentAnswer()])->preventStrayPrompts();
+
+    $this->actingAs($user);
+
+    startAssessment($organization, $product)->assertSessionHasNoErrors();
+
+    expect($product->assessments()->sole()->status)->toBe(AssessmentStatus::Completed);
+
+    Http::assertSentCount(1 + 3 + 1);
+    Sleep::assertSleptTimes(2);
+});
+
+test('an upload Gemini cannot process fails the run, and is still deleted', function () {
+    fakeGeminiFiles(['FAILED']);
+
+    [$user, $organization, $product] = reviewerWithDocumentAnalysis();
+
+    fileAssessedDocument($product, 'DoC.pdf', 'application/pdf', ProductDocumentType::DeclarationOfConformity);
+
+    DocumentAssessmentAgent::fake()->preventStrayPrompts();
+
+    $this->actingAs($user);
+
+    startAssessment($organization, $product)->assertSessionHasNoErrors();
+
+    expect($product->assessments()->sole()->status)->toBe(AssessmentStatus::Failed)
+        ->and(geminiDeletions())->toBe(['files/upload-1']);
+
+    DocumentAssessmentAgent::assertNeverPrompted();
 });
 
 test('papers go inside the request to a provider that does not take uploads', function () {
@@ -398,10 +440,10 @@ test('papers go inside the request to a provider that does not take uploads', fu
 
     startAssessment($organization, $product)->assertSessionHasNoErrors();
 
-    Files::assertNothingStored();
+    expect(geminiUploads())->toBe([]);
 
     DocumentAssessmentAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 1
-        && $prompt->attachments[0] instanceof Base64Document);
+        && $prompt->attachments[0] instanceof LocalDocument);
 });
 
 test('a run that finds critical gaps never moves the review or the seal', function () {

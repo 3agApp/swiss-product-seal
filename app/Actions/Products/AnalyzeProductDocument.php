@@ -20,6 +20,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -167,47 +168,52 @@ class AnalyzeProductDocument
             return;
         }
 
-        $attachment = AssessProductDocuments::attachmentFor($document);
-
-        if ($attachment === null) {
-            $this->fail($analysis, $this->messageFor(self::MISSING));
-
-            return;
-        }
-
-        $prompt = "Product details:\n\n".AssessProductDocuments::productDetailsFor($product)
-            ."\n\nThe attached document is \"{$document->name}\", filed as: {$document->type->value}."
-            ."\n\nAnalyze this document.";
+        $workspace = AssessProductDocuments::workspace();
 
         try {
-            $response = $this->provider->using(
-                $setting,
-                fn (string $provider): mixed => $this->files->using(
-                    $setting->provider,
-                    $provider,
-                    [$attachment],
-                    fn (array $sendable): mixed => (new SingleDocumentAnalysisAgent(AssessProductDocuments::languageFor($organization)))->prompt(
-                        $prompt,
-                        attachments: $sendable,
-                        provider: $provider,
-                        model: $setting->model,
-                        timeout: AssessProductDocuments::TIMEOUT,
+            $attachment = AssessProductDocuments::attachmentFor($document, $workspace);
+
+            if ($attachment === null) {
+                $this->fail($analysis, $this->messageFor(self::MISSING));
+
+                return;
+            }
+
+            $prompt = "Product details:\n\n".AssessProductDocuments::productDetailsFor($product)
+                ."\n\nThe attached document is \"{$document->name}\", filed as: {$document->type->value}."
+                ."\n\nAnalyze this document.";
+
+            try {
+                $response = $this->provider->using(
+                    $setting,
+                    fn (string $provider): mixed => $this->files->using(
+                        $setting,
+                        [$attachment],
+                        fn (array $sendable): mixed => (new SingleDocumentAnalysisAgent(AssessProductDocuments::languageFor($organization)))->prompt(
+                            $prompt,
+                            attachments: $sendable,
+                            provider: $provider,
+                            model: $setting->model,
+                            timeout: AssessProductDocuments::TIMEOUT,
+                        ),
                     ),
-                ),
-            );
-        } catch (DecryptException) {
-            $this->fail($analysis, $this->messageFor(AssessProductDocuments::NOT_CONFIGURED));
+                );
+            } catch (DecryptException) {
+                $this->fail($analysis, $this->messageFor(AssessProductDocuments::NOT_CONFIGURED));
 
-            return;
-        } catch (Throwable $exception) {
-            report($exception);
+                return;
+            } catch (Throwable $exception) {
+                report($exception);
 
-            $this->fail($analysis, __('The AI provider did not answer. Try again in a few minutes.'));
+                $this->fail($analysis, __('The AI provider did not answer. Try again in a few minutes.'));
 
-            return;
+                return;
+            }
+
+            $this->complete($analysis, $document, $response);
+        } finally {
+            File::deleteDirectory($workspace);
         }
-
-        $this->complete($analysis, $document, $response);
     }
 
     /**

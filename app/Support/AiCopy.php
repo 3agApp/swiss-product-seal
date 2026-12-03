@@ -2,7 +2,6 @@
 
 namespace App\Support;
 
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Throwable;
@@ -15,9 +14,11 @@ use Throwable;
  * as stored only a handful fit in one check. Re-saved at screen resolution
  * they are a fraction of the size and still plainly readable.
  *
- * The stored file is never touched. Every path returns something sendable:
- * when the copy cannot be made, or comes out no smaller, the original bytes
- * are returned as they were.
+ * Works from file to file, never holding a paper in memory, and writes its
+ * copies into the workspace it is given; whoever made the workspace clears
+ * it. The stored file is never touched. Every path returns something
+ * sendable: when the copy cannot be made, or comes out no smaller, the
+ * original's path is returned as it was.
  */
 class AiCopy
 {
@@ -48,21 +49,26 @@ class AiCopy
     private const int IMAGE_QUALITY = 82;
 
     /**
-     * Get a lighter copy of a PDF, or the PDF itself.
+     * Roughly what GD holds per pixel of a decoded picture, in bytes, with
+     * some room for its own bookkeeping.
      */
-    public static function pdf(string $bytes): string
+    private const int BYTES_PER_DECODED_PIXEL = 5;
+
+    /**
+     * Get the path of a lighter copy of a PDF, or of the PDF itself.
+     *
+     * @param  int  $timeout  how long Ghostscript may take, in seconds; less than one leaves the PDF as it is
+     */
+    public static function pdf(string $path, string $workspace, int $timeout = self::PDF_TIMEOUT_SECONDS): string
     {
-        $workspace = sys_get_temp_dir().'/ai-copy-'.Str::random(20);
+        if ($timeout < 1) {
+            return $path;
+        }
+
+        $output = $workspace.'/'.Str::random(20).'.pdf';
 
         try {
-            File::ensureDirectoryExists($workspace);
-
-            $input = $workspace.'/in.pdf';
-            $output = $workspace.'/out.pdf';
-
-            file_put_contents($input, $bytes);
-
-            $result = Process::timeout(self::PDF_TIMEOUT_SECONDS)->run([
+            $result = Process::timeout($timeout)->run([
                 Watermark::ghostscript(),
                 '-dSAFER',
                 '-dBATCH',
@@ -82,43 +88,52 @@ class AiCopy
                 '-dMonoImageDownsampleThreshold=1.0',
                 '-dDetectDuplicateImages=true',
                 '-sOutputFile='.$output,
-                $input,
+                $path,
             ]);
-
-            /**
-             * Ghostscript drops a page it cannot draw and carries on, so a
-             * clean exit is not enough: a copy missing pages would have the
-             * model miss what was on them.
-             */
-            if ($result->failed()
-                || str_contains($result->output().$result->errorOutput(), 'Could not draw this page')
-                || ! is_file($output)) {
-                return $bytes;
-            }
-
-            $copy = (string) file_get_contents($output);
-
-            return $copy !== '' && strlen($copy) < strlen($bytes) ? $copy : $bytes;
         } catch (Throwable $exception) {
             report($exception);
 
-            return $bytes;
-        } finally {
-            File::deleteDirectory($workspace);
+            return $path;
         }
+
+        /**
+         * Ghostscript drops a page it cannot draw and carries on, so a clean
+         * exit is not enough: a copy missing pages would have the model miss
+         * what was on them.
+         */
+        if ($result->failed()
+            || str_contains($result->output().$result->errorOutput(), 'Could not draw this page')
+            || ! is_file($output)) {
+            return $path;
+        }
+
+        return self::smaller($output, $path);
     }
 
     /**
-     * Get a lighter copy of a picture as a JPEG, or the picture itself.
+     * Get the path and MIME type of a lighter copy of a picture, as a JPEG,
+     * or of the picture itself.
      *
-     * @return array{0: string, 1: string} the bytes and their MIME type
+     * @return array{0: string, 1: string}
      */
-    public static function image(string $bytes, string $mimeType): array
+    public static function image(string $path, string $mimeType, string $workspace): array
     {
-        $image = @imagecreatefromstring($bytes);
+        $size = @getimagesize($path);
+
+        /**
+         * A picture is decoded in full before it can be made smaller, at a
+         * few bytes a pixel whatever its file size: a ten-megabyte PNG may
+         * be a hundred megapixels. Running out of memory is fatal rather
+         * than an exception, so one that would not fit is sent as it is.
+         */
+        if ($size === false || ! self::canDecode($size[0] * $size[1])) {
+            return [$path, $mimeType];
+        }
+
+        $image = @imagecreatefromstring((string) file_get_contents($path));
 
         if ($image === false) {
-            return [$bytes, $mimeType];
+            return [$path, $mimeType];
         }
 
         $width = imagesx($image);
@@ -134,11 +149,66 @@ class AiCopy
         $canvas = imagecreatetruecolor($targetWidth, $targetHeight);
         imagefill($canvas, 0, 0, (int) imagecolorallocate($canvas, 255, 255, 255));
         imagecopyresampled($canvas, $image, 0, 0, 0, 0, $targetWidth, $targetHeight, $width, $height);
+        unset($image);
 
-        ob_start();
-        imagejpeg($canvas, null, self::IMAGE_QUALITY);
-        $copy = (string) ob_get_clean();
+        $output = $workspace.'/'.Str::random(20).'.jpg';
+        $written = imagejpeg($canvas, $output, self::IMAGE_QUALITY);
+        unset($canvas);
 
-        return $copy !== '' && strlen($copy) < strlen($bytes) ? [$copy, 'image/jpeg'] : [$bytes, $mimeType];
+        if (! $written) {
+            return [$path, $mimeType];
+        }
+
+        $chosen = self::smaller($output, $path);
+
+        return [$chosen, $chosen === $output ? 'image/jpeg' : $mimeType];
+    }
+
+    /**
+     * Determine if a picture of this many pixels can be decoded, together
+     * with the copy drawn from it, in well under the memory still free.
+     */
+    private static function canDecode(int $pixels): bool
+    {
+        $needed = ($pixels + self::IMAGE_LONGEST_SIDE ** 2) * self::BYTES_PER_DECODED_PIXEL;
+        $limit = self::memoryLimit();
+
+        if ($limit === null) {
+            return true;
+        }
+
+        return $needed < ($limit - memory_get_usage()) / 2;
+    }
+
+    /**
+     * Get PHP's memory limit in bytes, or null when there is none.
+     */
+    private static function memoryLimit(): ?int
+    {
+        $setting = trim((string) ini_get('memory_limit'));
+
+        if ($setting === '' || $setting === '-1') {
+            return null;
+        }
+
+        $value = (int) $setting;
+
+        return match (strtolower(substr($setting, -1))) {
+            'g' => $value * 1024 ** 3,
+            'm' => $value * 1024 ** 2,
+            'k' => $value * 1024,
+            default => $value,
+        };
+    }
+
+    /**
+     * Get whichever of the copy and the original is smaller, preferring the
+     * original when the copy came out empty or no lighter.
+     */
+    private static function smaller(string $copy, string $original): string
+    {
+        $copySize = (int) @filesize($copy);
+
+        return $copySize > 0 && $copySize < (int) @filesize($original) ? $copy : $original;
     }
 }
