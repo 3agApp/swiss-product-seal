@@ -4,6 +4,8 @@ namespace App\Actions\Products;
 
 use App\Ai\Agents\DocumentAssessmentAgent;
 use App\Ai\OrganizationProvider;
+use App\Ai\ProviderFiles;
+use App\Enums\AiProvider;
 use App\Enums\AssessmentOverall;
 use App\Enums\AssessmentStatus;
 use App\Enums\FindingCategory;
@@ -66,6 +68,22 @@ class AssessProductDocuments
     public const int COMPRESSION_SECONDS = 60;
 
     /**
+     * The most file content one run sends to a provider that takes uploads,
+     * in bytes.
+     *
+     * Uploaded papers do not count against a request's size, so this is a
+     * guard against a run the model could never read in one go rather than
+     * a limit of the transport.
+     */
+    public const int UPLOADED_SIZE_BUDGET = 100 * 1024 * 1024;
+
+    /**
+     * How long uploading one run's papers to the provider may take, in
+     * seconds -- set aside in the job's timeout, ahead of the answer.
+     */
+    public const int UPLOAD_SECONDS = 60;
+
+    /**
      * The pictures the providers take.
      *
      * @var array<int, string>
@@ -99,7 +117,7 @@ class AssessProductDocuments
 
     public const string ALREADY_RUNNING = 'already_running';
 
-    public function __construct(private OrganizationProvider $provider)
+    public function __construct(private OrganizationProvider $provider, private ProviderFiles $files)
     {
         //
     }
@@ -224,7 +242,7 @@ class AssessProductDocuments
             return;
         }
 
-        [$sent, $attachments, $skipped] = $this->attachmentsFor($product);
+        [$sent, $attachments, $skipped] = $this->attachmentsFor($product, self::budgetFor($setting->provider));
 
         $previous = $assessment->previousAssessment?->findings()->get()->values()->all() ?? [];
 
@@ -236,12 +254,17 @@ class AssessProductDocuments
         try {
             $response = $this->provider->using(
                 $setting,
-                fn (string $provider): mixed => (new DocumentAssessmentAgent(self::languageFor($organization)))->prompt(
-                    $this->promptFor($product, $sent, $skipped, $assessment->previousAssessment, $previous),
-                    attachments: $attachments,
-                    provider: $provider,
-                    model: $setting->model,
-                    timeout: self::TIMEOUT,
+                fn (string $provider): mixed => $this->files->using(
+                    $setting->provider,
+                    $provider,
+                    $attachments,
+                    fn (array $sendable): mixed => (new DocumentAssessmentAgent(self::languageFor($organization)))->prompt(
+                        $this->promptFor($product, $sent, $skipped, $assessment->previousAssessment, $previous),
+                        attachments: $sendable,
+                        provider: $provider,
+                        model: $setting->model,
+                        timeout: self::TIMEOUT,
+                    ),
                 ),
             );
         } catch (DecryptException) {
@@ -374,14 +397,13 @@ class AssessProductDocuments
      * evidence: sent along, they crowd out the packaging close-ups that
      * answer whether a marking is there.
      *
-     * @return array{0: array<int, array{id: int, name: string, type: string, mime_type: string, size: int}>, 1: array<int, Document|Image>, 2: array<int, array{id: int, name: string, reason: string}>}
+     * @return array{0: array<int, array{id: int, name: string, type: string, mime_type: string, size: int}>, 1: array<int, Base64Document|Base64Image>, 2: array<int, array{id: int, name: string, reason: string}>}
      */
-    private function attachmentsFor(Product $product): array
+    private function attachmentsFor(Product $product, int $budget): array
     {
         $sent = [];
         $attachments = [];
         $skipped = [];
-        $budget = self::SIZE_BUDGET;
         $compressUntil = microtime(true) + self::COMPRESSION_SECONDS;
 
         foreach ($product->documents->sortBy('id') as $document) {
@@ -426,6 +448,16 @@ class AssessProductDocuments
         }
 
         return [$sent, $attachments, $skipped];
+    }
+
+    /**
+     * Get the most file content one run may send to the given provider, in
+     * bytes: far more when papers are uploaded than when they ride inside
+     * the request.
+     */
+    public static function budgetFor(AiProvider $provider): int
+    {
+        return $provider->uploadsAttachments() ? self::UPLOADED_SIZE_BUDGET : self::SIZE_BUDGET;
     }
 
     /**

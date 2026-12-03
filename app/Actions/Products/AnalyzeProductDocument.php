@@ -4,6 +4,7 @@ namespace App\Actions\Products;
 
 use App\Ai\Agents\SingleDocumentAnalysisAgent;
 use App\Ai\OrganizationProvider;
+use App\Ai\ProviderFiles;
 use App\Enums\AssessmentOverall;
 use App\Enums\AssessmentStatus;
 use App\Enums\FindingCategory;
@@ -48,7 +49,7 @@ class AnalyzeProductDocument
 
     public const string ALREADY_RUNNING = 'already_running';
 
-    public function __construct(private OrganizationProvider $provider)
+    public function __construct(private OrganizationProvider $provider, private ProviderFiles $files)
     {
         //
     }
@@ -181,12 +182,17 @@ class AnalyzeProductDocument
         try {
             $response = $this->provider->using(
                 $setting,
-                fn (string $provider): mixed => (new SingleDocumentAnalysisAgent(AssessProductDocuments::languageFor($organization)))->prompt(
-                    $prompt,
-                    attachments: [$attachment],
-                    provider: $provider,
-                    model: $setting->model,
-                    timeout: AssessProductDocuments::TIMEOUT,
+                fn (string $provider): mixed => $this->files->using(
+                    $setting->provider,
+                    $provider,
+                    [$attachment],
+                    fn (array $sendable): mixed => (new SingleDocumentAnalysisAgent(AssessProductDocuments::languageFor($organization)))->prompt(
+                        $prompt,
+                        attachments: $sendable,
+                        provider: $provider,
+                        model: $setting->model,
+                        timeout: AssessProductDocuments::TIMEOUT,
+                    ),
                 ),
             );
         } catch (DecryptException) {

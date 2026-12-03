@@ -29,10 +29,10 @@ class RunProductDocumentAnalysis implements ShouldQueue
      * The number of seconds the job can run before timing out.
      *
      * A little longer than the papers are given to be made lighter and
-     * the provider to answer, so the action's own
+     * uploaded and the provider to answer, so the action's own
      * timeout is the one that fires and the run is marked failed properly.
      */
-    public int $timeout = AssessProductDocuments::COMPRESSION_SECONDS + AssessProductDocuments::TIMEOUT + 30;
+    public int $timeout = AssessProductDocuments::COMPRESSION_SECONDS + AssessProductDocuments::UPLOAD_SECONDS + AssessProductDocuments::TIMEOUT + 30;
 
     /**
      * Create a new job instance.

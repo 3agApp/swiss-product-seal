@@ -29,6 +29,20 @@ enum AiProvider: string
     }
 
     /**
+     * Determine if papers are uploaded to the provider's own file store and
+     * referred to by address, rather than sent inside the request.
+     *
+     * Gemini only. Inside the request every paper of a run has to fit in
+     * about twenty megabytes; uploaded, each may be far larger and the run
+     * is bounded by what the model can read instead. OpenAI's uploads are
+     * left alone until they can be tried against a real key.
+     */
+    public function uploadsAttachments(): bool
+    {
+        return $this === self::Gemini;
+    }
+
+    /**
      * Get the SDK provider this maps onto.
      *
      * The values above are the SDK's own provider names, which is what

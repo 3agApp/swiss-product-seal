@@ -2,6 +2,7 @@
 
 use App\Actions\Products\AssessProductDocuments;
 use App\Ai\Agents\DocumentAssessmentAgent;
+use App\Ai\ProviderFiles;
 use App\Data\ProductAssessmentView;
 use App\Enums\AiProvider;
 use App\Enums\AssessmentOverall;
@@ -23,14 +24,21 @@ use App\Models\User;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Laravel\Ai\Contracts\Files\StorableFile;
+use Laravel\Ai\Files;
+use Laravel\Ai\Files\Base64Document;
 use Laravel\Ai\Files\Document;
 use Laravel\Ai\Files\Image;
+use Laravel\Ai\Files\ProviderDocument;
+use Laravel\Ai\Files\ProviderImage;
 use Laravel\Ai\Prompts\AgentPrompt;
 
 const ASSESSMENT_KEY = 'AIzaSyD-AssessmentKeyForTests-0123456789';
 
 beforeEach(function () {
     Storage::fake(ProductDocument::DISK);
+    /** Gemini papers are uploaded to the provider: never for real here. */
+    Files::fake();
 });
 
 /**
@@ -39,7 +47,7 @@ beforeEach(function () {
  *
  * @return array{0: User, 1: Organization, 2: Product}
  */
-function reviewerWithDocumentAnalysis(OrganizationRole $role = OrganizationRole::Owner, bool $allowed = true): array
+function reviewerWithDocumentAnalysis(OrganizationRole $role = OrganizationRole::Owner, bool $allowed = true, AiProvider $provider = AiProvider::Gemini): array
 {
     [$user, $organization] = newOrganizationMember($role);
     $connection = newSupplierConnection($organization);
@@ -52,8 +60,8 @@ function reviewerWithDocumentAnalysis(OrganizationRole $role = OrganizationRole:
     ]);
 
     $organization->aiSetting()->create([
-        'provider' => AiProvider::Gemini,
-        'model' => AiProvider::Gemini->defaultModel(),
+        'provider' => $provider,
+        'model' => $provider->defaultModel(),
         'api_key' => ASSESSMENT_KEY,
         'allow_document_analysis' => $allowed,
     ]);
@@ -165,7 +173,7 @@ test('the run reads the PDFs and images and records what it found against the ri
 });
 
 test('close-ups of the packaging are sent to the model as images, and it is told what they are', function () {
-    [$user, $organization, $product] = reviewerWithDocumentAnalysis();
+    [$user, $organization, $product] = reviewerWithDocumentAnalysis(provider: AiProvider::OpenAi);
 
     fileAssessedDocument($product, 'DoC.pdf', 'application/pdf', ProductDocumentType::DeclarationOfConformity);
     fileAssessedDocument($product, 'box-back.jpg', 'image/jpeg', ProductDocumentType::PackagingCloseUp);
@@ -193,11 +201,12 @@ test('close-ups of the packaging are sent to the model as images, and it is told
 });
 
 /**
- * Scans are heavy. Sent as stored, two of them already filled a run; sent as
- * lighter copies, both are read and neither is listed as skipped.
+ * Scans are heavy. Sent inside the request as stored, two of them already
+ * filled a run; sent as lighter copies, both are read and neither is listed
+ * as skipped.
  */
 test('scans too heavy to send together as stored are sent as lighter copies', function () {
-    [$user, $organization, $product] = reviewerWithDocumentAnalysis();
+    [$user, $organization, $product] = reviewerWithDocumentAnalysis(provider: AiProvider::OpenAi);
 
     $scans = collect(['EN71-1-report.pdf', 'EN71-3-report.pdf'])->map(function (string $name) use ($product): ProductDocument {
         $document = fileAssessedDocument($product, $name, 'application/pdf', ProductDocumentType::TestReport);
@@ -315,6 +324,84 @@ test('a provider that will not answer leaves a failed run with a reason, and no 
     expect($assessment->status)->toBe(AssessmentStatus::Failed)
         ->and($assessment->failure_reason)->not->toBeNull()
         ->and(json_encode(config('ai.providers')))->not->toContain(ASSESSMENT_KEY);
+});
+
+/**
+ * Gemini reads papers from its own file store, so a run is no longer bound
+ * by what fits inside one request: a product's whole stack is read.
+ */
+test('papers are uploaded to Gemini, read from there, and deleted afterwards', function () {
+    [$user, $organization, $product] = reviewerWithDocumentAnalysis();
+
+    $declaration = fileAssessedDocument($product, 'DoC.pdf', 'application/pdf', ProductDocumentType::DeclarationOfConformity);
+    fileAssessedDocument($product, 'box-back.jpg', 'image/jpeg', ProductDocumentType::PackagingCloseUp);
+
+    /** Far past what one request may carry inside it. */
+    $heavy = fileAssessedDocument($product, 'EN71-report.pdf', 'application/pdf', ProductDocumentType::TestReport);
+    Storage::disk(ProductDocument::DISK)->put($heavy->path, str_repeat('x', AssessProductDocuments::SIZE_BUDGET + 1));
+
+    DocumentAssessmentAgent::fake([assessmentAnswer()])->preventStrayPrompts();
+
+    $this->actingAs($user);
+
+    startAssessment($organization, $product)->assertSessionHasNoErrors();
+
+    $assessment = $product->assessments()->sole();
+
+    expect($assessment->status)->toBe(AssessmentStatus::Completed)
+        ->and(array_column($assessment->documents, 'name'))->toBe(['DoC.pdf', 'box-back.jpg', 'EN71-report.pdf'])
+        ->and($assessment->skipped_documents)->toBe([])
+        ->and($assessment->findings()->sole()->product_document_id)->toBe($declaration->id);
+
+    Files::assertStored(fn (StorableFile $file): bool => $file->name() === 'DoC.pdf');
+    Files::assertStored(fn (StorableFile $file): bool => $file->name() === 'box-back.jpg');
+    Files::assertStored(fn (StorableFile $file): bool => $file->name() === 'EN71-report.pdf');
+
+    /** Gemini reads a file only by its full address, not by the name it gave it. */
+    DocumentAssessmentAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 3
+        && $prompt->attachments[0] instanceof ProviderDocument
+        && $prompt->attachments[0]->id === ProviderFiles::GEMINI_FILES_URL.Files::fakeId('DoC.pdf')
+        && $prompt->attachments[1] instanceof ProviderImage
+        && $prompt->attachments[2] instanceof ProviderDocument);
+
+    Files::assertDeleted(Files::fakeId('DoC.pdf'));
+    Files::assertDeleted(Files::fakeId('box-back.jpg'));
+    Files::assertDeleted(Files::fakeId('EN71-report.pdf'));
+});
+
+test('uploaded papers are deleted even when the provider does not answer', function () {
+    [$user, $organization, $product] = reviewerWithDocumentAnalysis();
+
+    fileAssessedDocument($product, 'DoC.pdf', 'application/pdf', ProductDocumentType::DeclarationOfConformity);
+
+    DocumentAssessmentAgent::fake(function (): never {
+        throw new RuntimeException('Gemini is down');
+    });
+
+    $this->actingAs($user);
+
+    startAssessment($organization, $product)->assertSessionHasNoErrors();
+
+    expect($product->assessments()->sole()->status)->toBe(AssessmentStatus::Failed);
+
+    Files::assertDeleted(Files::fakeId('DoC.pdf'));
+});
+
+test('papers go inside the request to a provider that does not take uploads', function () {
+    [$user, $organization, $product] = reviewerWithDocumentAnalysis(provider: AiProvider::OpenAi);
+
+    fileAssessedDocument($product, 'DoC.pdf', 'application/pdf', ProductDocumentType::DeclarationOfConformity);
+
+    DocumentAssessmentAgent::fake([assessmentAnswer()])->preventStrayPrompts();
+
+    $this->actingAs($user);
+
+    startAssessment($organization, $product)->assertSessionHasNoErrors();
+
+    Files::assertNothingStored();
+
+    DocumentAssessmentAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 1
+        && $prompt->attachments[0] instanceof Base64Document);
 });
 
 test('a run that finds critical gaps never moves the review or the seal', function () {

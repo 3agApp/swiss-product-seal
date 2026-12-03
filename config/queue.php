@@ -42,10 +42,10 @@ return [
             'queue' => env('DB_QUEUE', 'default'),
             /*
              * Longer than the longest job: an AI document check may run for
-             * six and a half minutes (RunProductAssessment::$timeout), and a
+             * seven and a half minutes (RunProductAssessment::$timeout), and a
              * job still running past this is handed to a second worker.
              */
-            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 420),
+            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 480),
             'after_commit' => false,
         ],
 
