@@ -161,6 +161,12 @@ function sectionFor(item: ProductCompletenessItem): string {
 }
 
 /**
+ * The props the server sends after the page, each shown behind a skeleton
+ * until it lands.
+ */
+const DEFERRED_PROPS = ['history', 'assessment'];
+
+/**
  * The tab named in the address, so a reload or a shared link opens the
  * same one. Anything unknown falls back to the details.
  */
@@ -239,6 +245,22 @@ export default function ProductEdit({
             url: url.pathname + url.search,
             preserveScroll: true,
             preserveState: true,
+            /*
+             * Landing here straight after a redirect, this replace can
+             * overtake Inertia's own load of the deferred props, which then
+             * never goes out: the tab would sit on its skeleton until a
+             * refresh. So whatever is still missing once the address is
+             * settled is asked for here.
+             */
+            onSuccess: (page) => {
+                const missing = DEFERRED_PROPS.filter(
+                    (key) => page.props[key] === undefined,
+                );
+
+                if (missing.length > 0) {
+                    router.reload({ only: missing });
+                }
+            },
         });
     }, [tab, pageUrl]);
 
