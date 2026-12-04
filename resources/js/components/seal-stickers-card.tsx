@@ -2,13 +2,21 @@ import { useState } from 'react';
 import PrintPdfButton from '@/components/print-pdf-button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { t, tc } from '@/lib/i18n';
 import { pdf } from '@/routes/seal-stickers';
 
+export type SealStickerSize = {
+    /** The sticker's diameter, in millimetres. */
+    diameter: number;
+    /** How many seals one sheet of this size carries. */
+    perSheet: number;
+};
+
 type Props = {
     organizationSlug: string;
-    /** How many seals one sheet carries. */
-    perSheet: number;
+    /** The sizes on offer, the default first. */
+    sizes: SealStickerSize[];
     /** The most sheets one print may ask for. */
     maxSheets: number;
     /** Leave the panel's own heading off, where the page already has one. */
@@ -17,15 +25,20 @@ type Props = {
 
 /**
  * Print sheets of the round seal sticker: the seal alone, the same for
- * every product, on HERMA's round 40 mm labels.
+ * every product, on HERMA's round labels in one of the sizes on offer.
  */
 export default function SealStickersCard({
     organizationSlug,
-    perSheet,
+    sizes,
     maxSheets,
     heading = true,
 }: Props) {
     const [sheets, setSheets] = useState('1');
+    const [diameter, setDiameter] = useState(sizes[0].diameter);
+
+    const perSheet =
+        sizes.find((size) => size.diameter === diameter)?.perSheet ??
+        sizes[0].perSheet;
 
     const count = Number(sheets);
     const valid = Number.isInteger(count) && count >= 1 && count <= maxSheets;
@@ -50,13 +63,41 @@ export default function SealStickersCard({
                     ) : null}
                     <p className="text-muted-foreground text-sm">
                         {t(
-                            'The round seal on HERMA round 40 mm labels, :count to a sheet. Print at actual size.',
-                            { count: perSheet },
+                            'The round seal on HERMA round :size mm labels, :count to a sheet. Print at actual size.',
+                            { size: diameter, count: perSheet },
                         )}
                     </p>
                 </div>
 
                 <div className="flex flex-wrap items-end gap-3">
+                    <div className="space-y-1.5">
+                        <Label id="seal-size-label">{t('Size')}</Label>
+                        <ToggleGroup
+                            type="single"
+                            variant="outline"
+                            size="sm"
+                            value={String(diameter)}
+                            onValueChange={(value) => {
+                                if (value) {
+                                    setDiameter(Number(value));
+                                }
+                            }}
+                            aria-labelledby="seal-size-label"
+                            className="h-9"
+                        >
+                            {sizes.map((size) => (
+                                <ToggleGroupItem
+                                    key={size.diameter}
+                                    value={String(size.diameter)}
+                                    className="h-9 px-3"
+                                    data-test={`seal-size-${size.diameter}`}
+                                >
+                                    {size.diameter} mm
+                                </ToggleGroupItem>
+                            ))}
+                        </ToggleGroup>
+                    </div>
+
                     <div className="space-y-1.5">
                         <Label htmlFor="seal-sheets">{t('Sheets')}</Label>
                         <Input
@@ -75,7 +116,10 @@ export default function SealStickersCard({
                     <PrintPdfButton
                         url={
                             pdf(organizationSlug, {
-                                query: { sheets: valid ? count : 1 },
+                                query: {
+                                    sheets: valid ? count : 1,
+                                    size: diameter,
+                                },
                             }).url
                         }
                         size="sm"

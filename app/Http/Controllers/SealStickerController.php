@@ -8,6 +8,7 @@ use Dompdf\Adapter\CPDF;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 
@@ -26,7 +27,7 @@ class SealStickerController extends Controller
         Gate::authorize('printSealStickers', $currentOrganization);
 
         return Inertia::render('seal-stickers/index', [
-            'perSheet' => self::perSheet(),
+            'sizes' => self::sizes(),
             'maxSheets' => (int) config('labels.max_seal_sheets'),
         ]);
     }
@@ -39,12 +40,17 @@ class SealStickerController extends Controller
     {
         Gate::authorize('printSealStickers', $currentOrganization);
 
+        $sheetsBySize = config('labels.seal_sheets');
+
         $validated = $request->validate([
             'sheets' => ['sometimes', 'integer', 'min:1', 'max:'.config('labels.max_seal_sheets')],
+            'size' => ['sometimes', 'integer', Rule::in(array_keys($sheetsBySize))],
         ]);
 
+        $size = (int) ($validated['size'] ?? array_key_first($sheetsBySize));
+
         $pdf = Pdf::loadView('seal-stickers', [
-            'grid' => config('labels.seal_sheet'),
+            'grid' => $sheetsBySize[$size],
             'sheets' => (int) ($validated['sheets'] ?? 1),
             'seal' => public_path('brand/siegel_farbig_hell.png'),
         ])->setPaper('a4');
@@ -62,16 +68,29 @@ class SealStickerController extends Controller
             $canvas->get_cpdf()->setPreferences(['PrintScaling' => 'None']);
         }
 
-        return $pdf->stream('swiss-product-seal-stickers.pdf');
+        return $pdf->stream("swiss-product-seal-stickers-{$size}mm.pdf");
     }
 
     /**
-     * How many seals one sheet carries.
+     * The sizes of seal sticker on offer, the default first, each with how
+     * many seals one of its sheets carries.
+     *
+     * @return list<array{diameter: int, perSheet: int}>
      */
-    public static function perSheet(): int
+    public static function sizes(): array
     {
-        $grid = config('labels.seal_sheet');
+        /** @var array<int, array{columns: int, rows: int}> $sheetsBySize */
+        $sheetsBySize = config('labels.seal_sheets');
 
-        return $grid['columns'] * $grid['rows'];
+        $sizes = [];
+
+        foreach ($sheetsBySize as $diameter => $grid) {
+            $sizes[] = [
+                'diameter' => $diameter,
+                'perSheet' => $grid['columns'] * $grid['rows'],
+            ];
+        }
+
+        return $sizes;
     }
 }

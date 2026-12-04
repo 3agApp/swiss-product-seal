@@ -1,9 +1,10 @@
 import { Head, usePage } from '@inertiajs/react';
 import SealStickersCard from '@/components/seal-stickers-card';
+import type { SealStickerSize } from '@/components/seal-stickers-card';
 import { t } from '@/lib/i18n';
 
 type Props = {
-    perSheet: number;
+    sizes: SealStickerSize[];
     maxSheets: number;
 };
 
@@ -11,7 +12,7 @@ type Props = {
  * Sheets of the round seal sticker, printed in bulk -- for stock rather than
  * for any one product.
  */
-export default function SealStickers({ perSheet, maxSheets }: Props) {
+export default function SealStickers({ sizes, maxSheets }: Props) {
     const { currentOrganization } = usePage().props;
     const organizationSlug = currentOrganization?.slug ?? '';
 
@@ -24,7 +25,7 @@ export default function SealStickers({ perSheet, maxSheets }: Props) {
 
                 <SealStickersCard
                     organizationSlug={organizationSlug}
-                    perSheet={perSheet}
+                    sizes={sizes}
                     maxSheets={maxSheets}
                     heading={false}
                 />

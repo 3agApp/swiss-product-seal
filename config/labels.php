@@ -25,27 +25,43 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Seal Sheet
+    | Seal Sheets
     |--------------------------------------------------------------------------
     |
-    | The round stickers the seal itself is printed on, in millimetres:
-    | HERMA's round 40 mm labels, A4 with 4 x 6 of them. Margins and gaps
-    | are HERMA's own, from the template: 16 mm either side, 13.5 mm top and
-    | bottom, and 6 mm between the stickers both ways.
+    | The round stickers the seal itself is printed on, one sheet for each
+    | size offered, keyed by diameter in millimetres. The first is the one
+    | printed when no size is asked for. Margins and gaps are HERMA's own,
+    | from their templates:
+    |
+    | - 40 mm, HERMA round 40 mm: A4 with 4 x 6, 16 mm either side, 13.5 mm
+    |   top and bottom and 6 mm between the stickers both ways.
+    | - 20 mm, HERMA No. 4386: A4 with 8 x 12, for smaller packaging;
+    |   16.11 mm either side, 14.53 mm top and bottom and 2.54 mm between.
     |
     | The bleed is how far the artwork runs past the die-cut, all round, so
     | a sheet fed a fraction off still shows no white rim.
     |
     */
 
-    'seal_sheet' => [
-        'columns' => 4,
-        'rows' => 6,
-        'diameter' => 40.0,
-        'left' => 16.0,
-        'top' => 13.5,
-        'gap' => 6.0,
-        'bleed' => 0.4,
+    'seal_sheets' => [
+        40 => [
+            'columns' => 4,
+            'rows' => 6,
+            'diameter' => 40.0,
+            'left' => 16.0,
+            'top' => 13.5,
+            'gap' => 6.0,
+            'bleed' => 0.4,
+        ],
+        20 => [
+            'columns' => 8,
+            'rows' => 12,
+            'diameter' => 20.0,
+            'left' => 16.11,
+            'top' => 14.53,
+            'gap' => 2.54,
+            'bleed' => 0.4,
+        ],
     ],
 
     /*
@@ -53,7 +69,7 @@ return [
     | Most Seal Sheets
     |--------------------------------------------------------------------------
     |
-    | The most sheets of seals one print may ask for: 480 seals.
+    | The most sheets of seals one print may ask for, of any size.
     |
     */
 

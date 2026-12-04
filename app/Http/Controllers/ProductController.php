@@ -229,7 +229,7 @@ class ProductController extends Controller
                 ? $this->toLabelBatchArray($product)
                 : [],
             'sealStickers' => [
-                'perSheet' => SealStickerController::perSheet(),
+                'sizes' => SealStickerController::sizes(),
                 'maxSheets' => (int) config('labels.max_seal_sheets'),
             ],
 

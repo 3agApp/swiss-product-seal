@@ -37,7 +37,29 @@ test('an owner prints sheets of seals from their own page in the sidebar', funct
         ->assertNoJavaScriptErrors();
 
     expect($page->script('window.fetched'))->toBe([
-        "/{$organization->slug}/seal-stickers/pdf?sheets=3",
+        "/{$organization->slug}/seal-stickers/pdf?sheets=3&size=40",
+    ]);
+});
+
+test('smaller 20 mm seals can be chosen for smaller packaging', function () {
+    [$user, $organization] = newOrganizationMember();
+
+    $this->actingAs($user);
+
+    $page = visit(route('seal-stickers.index', ['current_organization' => $organization->slug]));
+
+    $page->script(RECORD_SHEET_FETCHES);
+
+    $page->click('@seal-size-20')
+        ->assertSee('HERMA round 20 mm labels, 96 to a sheet')
+        ->fill('@seal-sheets', '2')
+        ->assertSeeIn('@seal-stickers-count', '192 seals')
+        ->click('@seal-stickers-print')
+        ->assertPresent('@label-print-frame')
+        ->assertNoJavaScriptErrors();
+
+    expect($page->script('window.fetched'))->toBe([
+        "/{$organization->slug}/seal-stickers/pdf?sheets=2&size=20",
     ]);
 });
 
@@ -86,7 +108,7 @@ test('an approved product offers its seal for printing beside its labels', funct
         ->assertNoJavaScriptErrors();
 
     expect($page->script('window.fetched'))->toBe([
-        "/{$organization->slug}/seal-stickers/pdf?sheets=1",
+        "/{$organization->slug}/seal-stickers/pdf?sheets=1&size=40",
     ]);
 });
 
