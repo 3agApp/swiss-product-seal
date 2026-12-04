@@ -1,7 +1,7 @@
 {{--
-    Sheets of the round Swiss Product Seal sticker: HERMA round 40 mm
-    labels, A4 with a grid of die-cut circles from config('labels.seal_sheet'),
-    in millimetres.
+    Sheets of the round Swiss Product Seal sticker: HERMA round labels of
+    the chosen size, A4 with a grid of die-cut circles from one of
+    config('labels.seal_sheets'), in millimetres.
 
     Each seal is placed by its own coordinates rather than flowed, centred on
     its circle and drawn a little larger than it (the bleed), so a sheet fed

@@ -28,6 +28,7 @@ import ProductReviewPanel, {
 import ProductReviewStatusBadge from '@/components/product-review-status-badge';
 import ProductVersionsSwitcher from '@/components/product-versions-switcher';
 import SealStickersCard from '@/components/seal-stickers-card';
+import type { SealStickerSize } from '@/components/seal-stickers-card';
 import SerialLabelsPanel from '@/components/serial-labels-panel';
 import WarningImagesField from '@/components/warning-images-field';
 import { Button } from '@/components/ui/button';
@@ -115,7 +116,7 @@ type Props = {
     completeness: ProductCompleteness;
     reviewNote: string | null;
     seal: ProductSeal;
-    sealStickers: { perSheet: number; maxSheets: number };
+    sealStickers: { sizes: SealStickerSize[]; maxSheets: number };
     sealOverride: ProductSealOverride | null;
     availableSeals: ProductSealOption[];
     publicUrl: string;
@@ -954,7 +955,7 @@ export default function ProductEdit({
                                 {seal.status === 'verified' ? (
                                     <SealStickersCard
                                         organizationSlug={organizationSlug}
-                                        perSheet={sealStickers.perSheet}
+                                        sizes={sealStickers.sizes}
                                         maxSheets={sealStickers.maxSheets}
                                     />
                                 ) : null}

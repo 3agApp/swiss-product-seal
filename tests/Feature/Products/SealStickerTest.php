@@ -12,7 +12,7 @@ test('the seal prints on A4 sheets of HERMA round 40 mm labels, at actual size',
         ->get(route('seal-stickers.pdf', ['current_organization' => $organization->slug, 'sheets' => 3]))
         ->assertOk()
         ->assertHeader('Content-Type', 'application/pdf')
-        ->assertHeader('Content-Disposition', 'inline; filename=swiss-product-seal-stickers.pdf');
+        ->assertHeader('Content-Disposition', 'inline; filename=swiss-product-seal-stickers-40mm.pdf');
 
     $pdf = $response->getContent();
 
@@ -27,6 +27,29 @@ test('the seal prints on A4 sheets of HERMA round 40 mm labels, at actual size',
         ->and(preg_match_all('/\/Subtype\s*\/Image/', $pdf))->toBeLessThanOrEqual(2)
         /** Printed at actual size, or the seals shrink off the die-cut circles. */
         ->and($pdf)->toMatch('/\/PrintScaling\s*\/None/');
+});
+
+test('the seal also prints on HERMA round 20 mm labels, for smaller packaging', function () {
+    [$user, $organization] = newOrganizationMember();
+
+    $pdf = $this
+        ->actingAs($user)
+        ->get(route('seal-stickers.pdf', ['current_organization' => $organization->slug, 'size' => 20, 'sheets' => 2]))
+        ->assertOk()
+        ->assertHeader('Content-Disposition', 'inline; filename=swiss-product-seal-stickers-20mm.pdf')
+        ->getContent();
+
+    expect(preg_match_all('/\/Type\s*\/Page[^s]/', $pdf))->toBe(2)
+        ->and($pdf)->toMatch('/\/PrintScaling\s*\/None/');
+});
+
+test('only the sizes on offer can be printed', function () {
+    [$user, $organization] = newOrganizationMember();
+
+    $this
+        ->actingAs($user)
+        ->get(route('seal-stickers.pdf', ['current_organization' => $organization->slug, 'size' => 30]))
+        ->assertSessionHasErrors('size');
 });
 
 test('one sheet is printed when no number is given', function () {
@@ -52,7 +75,7 @@ test('a print is between one sheet and the most there may be', function (int $sh
 
 test('the sheet centres each seal on its die-cut circle, a little over the cut', function () {
     $html = view('seal-stickers', [
-        'grid' => config('labels.seal_sheet'),
+        'grid' => config('labels.seal_sheets.40'),
         'sheets' => 1,
         'seal' => public_path('brand/siegel_farbig_hell.png'),
     ])->render();
@@ -70,14 +93,32 @@ test('the sheet centres each seal on its die-cut circle, a little over the cut',
         ->toContain('left: 153.6mm; top: 243.1mm;');
 });
 
-test('the sheets fill the page as HERMA lays it out, margin to margin', function () {
-    $grid = config('labels.seal_sheet');
+test('the 20 mm sheet places 96 seals on HERMA No. 4386\'s circles', function () {
+    $html = view('seal-stickers', [
+        'grid' => config('labels.seal_sheets.20'),
+        'sheets' => 1,
+        'seal' => public_path('brand/siegel_farbig_hell.png'),
+    ])->render();
+
+    /**
+     * 16.11 mm in and 14.53 mm down, a 20 mm circle every 22.54 mm, less
+     * the 0.4 mm bleed.
+     */
+    expect(substr_count($html, 'class="seal"'))->toBe(96)
+        ->and($html)->toContain('width: 20.8mm;')
+        ->toContain('left: 15.71mm; top: 14.13mm;')
+        ->toContain('left: 38.25mm; top: 14.13mm;')
+        ->toContain('left: 173.49mm; top: 262.07mm;');
+});
+
+test('the sheets fill the page as HERMA lays them out, margin to margin', function (int $diameter) {
+    $grid = config("labels.seal_sheets.{$diameter}");
 
     $width = 2 * $grid['left'] + $grid['columns'] * $grid['diameter'] + ($grid['columns'] - 1) * $grid['gap'];
     $height = 2 * $grid['top'] + $grid['rows'] * $grid['diameter'] + ($grid['rows'] - 1) * $grid['gap'];
 
-    expect($width)->toBe(210.0)->and($height)->toBe(297.0);
-});
+    expect(round($width, 2))->toBe(210.0)->and(round($height, 2))->toBe(297.0);
+})->with([40, 20]);
 
 test('the page seals are printed from opens for a distributor\'s owners and admins', function (OrganizationRole $role) {
     [$user, $organization] = newOrganizationMember($role);
@@ -88,7 +129,10 @@ test('the page seals are printed from opens for a distributor\'s owners and admi
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('seal-stickers/index')
-            ->where('perSheet', 24)
+            ->where('sizes', [
+                ['diameter' => 40, 'perSheet' => 24],
+                ['diameter' => 20, 'perSheet' => 96],
+            ])
             ->where('maxSheets', 20));
 })->with([OrganizationRole::Owner, OrganizationRole::Admin]);
 
@@ -129,6 +173,6 @@ test('the product page knows how seals are printed', function () {
         ->get(route('products.edit', ['current_organization' => $organization->slug, 'product' => $product->id]))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->where('sealStickers.perSheet', 24)
+            ->where('sealStickers.sizes.1', ['diameter' => 20, 'perSheet' => 96])
             ->where('sealStickers.maxSheets', 20));
 });
