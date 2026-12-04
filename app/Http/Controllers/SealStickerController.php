@@ -79,12 +79,18 @@ class SealStickerController extends Controller
      */
     public static function sizes(): array
     {
-        return collect(config('labels.seal_sheets'))
-            ->map(fn (array $grid, int $diameter): array => [
+        /** @var array<int, array{columns: int, rows: int}> $sheetsBySize */
+        $sheetsBySize = config('labels.seal_sheets');
+
+        $sizes = [];
+
+        foreach ($sheetsBySize as $diameter => $grid) {
+            $sizes[] = [
                 'diameter' => $diameter,
                 'perSheet' => $grid['columns'] * $grid['rows'],
-            ])
-            ->values()
-            ->all();
+            ];
+        }
+
+        return $sizes;
     }
 }
