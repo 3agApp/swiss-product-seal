@@ -30,6 +30,10 @@ class StartProductImport
     {
         $source = $organization->importSource;
 
+        if ($organization->entitlements()->isReadOnly()) {
+            throw ValidationException::withMessages(['import' => __('Choose a plan to add to your organization again.')]);
+        }
+
         if ($source === null) {
             throw ValidationException::withMessages(['import' => __('Connect a source before importing.')]);
         }

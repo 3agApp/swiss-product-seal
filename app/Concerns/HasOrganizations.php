@@ -10,6 +10,7 @@ use App\Data\SupplierConnectionPermissions;
 use App\Data\UserOrganization;
 use App\Enums\OrganizationPermission;
 use App\Enums\OrganizationRole;
+use App\Enums\PlanLimit;
 use App\Models\Membership;
 use App\Models\Organization;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -169,6 +170,9 @@ trait HasOrganizations
             role: $role?->value,
             roleLabel: $role?->label(),
             isCurrent: $this->isCurrentOrganization($organization),
+            status: $organization->status->value,
+            statusLabel: $organization->status->label(),
+            isActive: $organization->isActive(),
         );
     }
 
@@ -207,7 +211,9 @@ trait HasOrganizations
         $ownsProducts = $organization->isDistributor();
 
         return new ProductPermissions(
-            canCreateProduct: $ownsProducts && ($role?->hasPermission(OrganizationPermission::CreateProduct) ?? false),
+            canCreateProduct: $ownsProducts
+                && ($role?->hasPermission(OrganizationPermission::CreateProduct) ?? false)
+                && $organization->entitlements()->allows(PlanLimit::Products),
             canUpdateProduct: $role?->hasPermission(OrganizationPermission::UpdateProduct) ?? false,
             canDeleteProduct: $ownsProducts && ($role?->hasPermission(OrganizationPermission::DeleteProduct) ?? false),
             /**

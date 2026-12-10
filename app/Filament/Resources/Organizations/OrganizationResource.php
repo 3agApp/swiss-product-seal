@@ -5,6 +5,9 @@ namespace App\Filament\Resources\Organizations;
 use App\Filament\Resources\Organizations\Pages\EditOrganization;
 use App\Filament\Resources\Organizations\Pages\ListOrganizations;
 use App\Filament\Resources\Organizations\Pages\ViewOrganization;
+use App\Filament\Resources\Organizations\RelationManagers\ApplicationDocumentsRelationManager;
+use App\Filament\Resources\Organizations\RelationManagers\DeclarationsRelationManager;
+use App\Filament\Resources\Organizations\RelationManagers\DocumentRequestsRelationManager;
 use App\Filament\Resources\Organizations\RelationManagers\MembershipsRelationManager;
 use App\Filament\Resources\Organizations\Schemas\OrganizationForm;
 use App\Filament\Resources\Organizations\Schemas\OrganizationInfolist;
@@ -58,6 +61,9 @@ class OrganizationResource extends Resource
     public static function getRelations(): array
     {
         return [
+            ApplicationDocumentsRelationManager::class,
+            DeclarationsRelationManager::class,
+            DocumentRequestsRelationManager::class,
             MembershipsRelationManager::class,
         ];
     }

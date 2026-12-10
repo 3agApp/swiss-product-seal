@@ -5,15 +5,18 @@ use App\Enums\OrganizationRole;
 use App\Enums\OrganizationType;
 use App\Models\Brand;
 use App\Models\Organization;
+use App\Models\Plan;
 use App\Models\ProductCategory;
 use App\Models\ProductTemplate;
 use App\Models\SupplierConnection;
 use App\Models\User;
+use App\Support\OrganizationEntitlements;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
+use Laravel\Cashier\Subscription;
 use Pest\Browser\Api\AwaitableWebpage;
 use Tests\Browser\Support\BufferStreamedResponses;
 use Tests\Browser\Support\IgnoreResizeObserverLoopNotices;
@@ -155,6 +158,35 @@ function familyTemplate(Organization $organization, string $family = 'Toy', stri
 function carriedBrand(SupplierConnection $connection, string $name = 'Alpro'): Brand
 {
     return $connection->brands()->firstOrCreate(['name' => $name]);
+}
+
+/**
+ * Record a subscription the way Stripe's webhook would, without Stripe.
+ *
+ * @param  'monthly'|'yearly'  $interval
+ */
+function subscribeTo(Organization $organization, Plan $plan, string $interval = 'monthly', string $status = 'active'): Subscription
+{
+    $organization->forceFill(['stripe_id' => $organization->stripe_id ?? 'cus_'.Str::random(14)])->save();
+
+    $price = (string) $plan->stripePriceFor($interval);
+
+    $subscription = $organization->subscriptions()->create([
+        'type' => OrganizationEntitlements::SUBSCRIPTION,
+        'stripe_id' => 'sub_'.Str::random(14),
+        'stripe_status' => $status,
+        'stripe_price' => $price,
+        'quantity' => 1,
+    ]);
+
+    $subscription->items()->create([
+        'stripe_id' => 'si_'.Str::random(14),
+        'stripe_product' => 'prod_'.Str::random(14),
+        'stripe_price' => $price,
+        'quantity' => 1,
+    ]);
+
+    return $subscription;
 }
 
 /**

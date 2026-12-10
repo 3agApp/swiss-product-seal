@@ -9,6 +9,7 @@ use App\Enums\Country;
 use App\Enums\OrganizationPermission;
 use App\Enums\OrganizationRole;
 use App\Enums\OrganizationType;
+use App\Enums\PlanLimit;
 use App\Enums\PublicProfileField;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Organizations\DeleteOrganizationRequest;
@@ -51,6 +52,10 @@ class OrganizationController extends Controller
             OrganizationType::from($request->validated('type')),
         );
 
+        if (! $organization->isActive()) {
+            return to_route('organizations.application.show', ['organization' => $organization->slug]);
+        }
+
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Organization created.')]);
 
         return to_route('organizations.edit', ['organization' => $organization->slug]);
@@ -72,6 +77,9 @@ class OrganizationController extends Controller
                 'type' => $organization->type->value,
                 'typeLabel' => $organization->type->label(),
                 'locale' => $organization->locale->value,
+                'status' => $organization->status->value,
+                'statusLabel' => $organization->status->label(),
+                'isActive' => $organization->isActive(),
             ],
             'profile' => $this->toProfileArray($organization),
             'availableCountries' => Country::options(),
@@ -107,10 +115,23 @@ class OrganizationController extends Controller
                 ]),
             'attention' => fn () => (new OrganizationHealth($organization, $permissions))->attention(),
             'permissions' => $permissions,
+            'memberLimit' => $this->memberLimit($organization),
+            'canViewBilling' => $user->can('viewBilling', $organization),
             'availableRoles' => OrganizationRole::assignable(),
             'aiProvider' => $this->toAiProviderArray($user, $organization),
             'availableAiProviders' => AiProvider::options(),
         ]);
+    }
+
+    /**
+     * Say why the organization cannot invite anybody else, if its plan is
+     * the reason.
+     */
+    private function memberLimit(Organization $organization): ?string
+    {
+        $response = $organization->entitlements()->authorize(PlanLimit::Members);
+
+        return $response->allowed() ? null : $response->message();
     }
 
     /**

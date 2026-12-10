@@ -1,5 +1,6 @@
 import type { Locale } from '@/lib/i18n';
 import type { Auth } from '@/types/auth';
+import type { BillingSummary } from '@/types/billing';
 import type {
     Organization,
     OrganizationTypeOption,
@@ -20,6 +21,7 @@ declare module '@inertiajs/core' {
             sidebarOpen: boolean;
             currentOrganization: Organization | null;
             organizations: Organization[];
+            billing: BillingSummary | null;
             organizationTypes: OrganizationTypeOption[];
             pendingInvitationsCount: number;
             locale: Locale;

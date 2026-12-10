@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Organizations\Tables;
 
+use App\Enums\OrganizationStatus;
 use App\Enums\OrganizationType;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -27,6 +28,16 @@ class OrganizationsTable
                 TextColumn::make('type')
                     ->badge()
                     ->formatStateUsing(fn (OrganizationType $state): string => $state->label()),
+                TextColumn::make('status')
+                    ->badge()
+                    ->color(fn (OrganizationStatus $state): string => $state->color())
+                    ->formatStateUsing(fn (OrganizationStatus $state): string => $state->label()),
+                TextColumn::make('submitted_at')
+                    ->label('Applied')
+                    ->dateTime()
+                    ->placeholder('—')
+                    ->sortable()
+                    ->toggleable(),
                 TextColumn::make('memberships_count')
                     ->label('Members')
                     ->sortable(),
@@ -43,6 +54,8 @@ class OrganizationsTable
                     ->options(collect(OrganizationType::cases())
                         ->mapWithKeys(fn (OrganizationType $type) => [$type->value => $type->label()])
                         ->all()),
+                SelectFilter::make('status')
+                    ->options(OrganizationStatus::labels()),
             ])
             ->recordActions([
                 ViewAction::make(),

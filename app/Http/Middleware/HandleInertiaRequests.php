@@ -4,8 +4,10 @@ namespace App\Http\Middleware;
 
 use App\Enums\Locale;
 use App\Enums\OrganizationType;
+use App\Enums\PlanLimit;
 use App\Models\OrganizationInvitation;
 use App\Models\SupplierConnection;
+use App\Models\User;
 use App\Support\Impersonation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
@@ -56,6 +58,7 @@ class HandleInertiaRequests extends Middleware
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'currentOrganization' => fn () => $user?->currentOrganization ? $user->toUserOrganization($user->currentOrganization) : null,
             'organizations' => fn () => $user?->toUserOrganizations(includeCurrent: true) ?? [],
+            'billing' => fn () => $this->billing($user),
             'organizationTypes' => OrganizationType::options(),
             'locale' => fn () => App::getLocale(),
             'availableLocales' => Locale::options(),
@@ -64,6 +67,41 @@ class HandleInertiaRequests extends Middleware
                 ? OrganizationInvitation::query()->pendingFor($user->email)->count()
                     + SupplierConnection::query()->pendingFor($user->email)->count()
                 : 0,
+        ];
+    }
+
+    /**
+     * Get the current organization's billing standing, and whether the user
+     * may do something about it.
+     *
+     * @return array{banner: array{state: 'grace'|'read_only', graceEndsAt: string|null}|null, limitMessages: array<string, string|null>, canView: bool, canManage: bool}|null
+     */
+    private function billing(?User $user): ?array
+    {
+        $organization = $user?->currentOrganization;
+
+        $summary = $organization?->entitlements()->summary();
+
+        if ($summary === null) {
+            return null;
+        }
+
+        /**
+         * A limit is only news to someone whose role lets them add to it;
+         * a plain member was never offered the button it stands in for.
+         */
+        $role = $user->organizationRole($organization);
+
+        foreach (PlanLimit::cases() as $limit) {
+            if (! ($role?->hasPermission($limit->permission()) ?? false)) {
+                $summary['limitMessages'][$limit->value] = null;
+            }
+        }
+
+        return [
+            ...$summary,
+            'canView' => $user->can('viewBilling', $organization),
+            'canManage' => $user->can('manageBilling', $organization),
         ];
     }
 

@@ -7,12 +7,14 @@ use App\Enums\ProductReviewStatus;
 use App\Enums\ProductSealStatus;
 use App\Models\LabelBatch;
 use App\Models\Organization;
+use App\Models\Plan;
 use App\Models\Product;
 use App\Models\ProductDocument;
 use App\Models\ProductFamily;
 use App\Models\ProductTranslation;
 use App\Models\ProductUnit;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -353,4 +355,21 @@ test('a buyer reading one version sees its label and only its own papers', funct
             ->where('product.versionLabel', '2024 edition')
             ->has('documents', 2)
             ->where('otherVersions', [['label' => 'v2 (2025)', 'ean' => null, 'url' => $version->publicUrl()]]));
+});
+
+test('a new version counts against the plan\'s product limit', function () {
+    [$user, $organization, $product] = distributorWithTigerbox();
+    $organization->update(['billing_exempt' => false]);
+    subscribeTo($organization, Plan::factory()->create(['max_products' => 1]));
+
+    $this->actingAs($user);
+
+    addVersion($organization, $product)->assertForbidden();
+
+    expect($organization->products()->count())->toBe(1);
+
+    $this->withoutExceptionHandling();
+
+    expect(fn () => addVersion($organization, $product))
+        ->toThrow(AuthorizationException::class, 'Your plan allows 1 product. Upgrade your plan to add more.');
 });

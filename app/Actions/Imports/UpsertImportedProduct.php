@@ -6,6 +6,7 @@ use App\Data\ImportArticle;
 use App\Enums\ImportExistingProductAction;
 use App\Enums\ImportMatchKey;
 use App\Enums\ImportOutcome;
+use App\Enums\PlanLimit;
 use App\Enums\ProductEventType;
 use App\Jobs\DownloadImportedProductImages;
 use App\Models\ImportManufacturer;
@@ -118,6 +119,12 @@ class UpsertImportedProduct
     ): ImportOutcome {
         $organization = $source->organization;
         $actor = $run->triggeredBy;
+
+        $entitlement = $organization->entitlements()->authorize(PlanLimit::Products);
+
+        if ($entitlement->denied()) {
+            throw new ImportRowException((string) $entitlement->message());
+        }
 
         $template = $manufacturer->template ?? $suggestedTemplate ?? $source->defaultTemplate;
 

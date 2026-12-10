@@ -8,6 +8,7 @@ enum OrganizationPermission: string
     case DeleteOrganization = 'organization:delete';
     case ManageAiProvider = 'organization:manage_ai_provider';
     case ManageProductImport = 'organization:manage_product_import';
+    case ManageBilling = 'organization:manage_billing';
 
     case AddMember = 'member:add';
     case UpdateMember = 'member:update';

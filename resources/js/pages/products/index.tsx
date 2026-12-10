@@ -21,6 +21,7 @@ import ProductFilterBar from '@/components/product-filter-bar';
 import ProductReviewStatusBadge from '@/components/product-review-status-badge';
 import { Badge } from '@/components/ui/badge';
 import PaginationArrow from '@/components/pagination-arrow';
+import { PlanLimitNotice } from '@/components/plan-limit-notice';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -318,7 +319,9 @@ export default function ProductsIndex({
                                     <Plus /> {t('Add a template')}
                                 </Link>
                             </Button>
-                        ) : null}
+                        ) : (
+                            <PlanLimitNotice limit="products" />
+                        )}
                     </div>
                 </div>
 

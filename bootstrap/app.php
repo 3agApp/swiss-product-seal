@@ -22,6 +22,12 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state', 'public_lang']);
 
+        /**
+         * Stripe signs its webhooks instead, and Cashier checks the
+         * signature.
+         */
+        $middleware->validateCsrfTokens(except: ['stripe/*']);
+
         $middleware->web(append: [
             SetLocale::class,
             HandleAppearance::class,

@@ -12,6 +12,7 @@ use App\Enums\SupplierConnectionStatus;
 use App\Models\ImportRun;
 use App\Models\ImportSource;
 use App\Models\Organization;
+use App\Models\Plan;
 use App\Models\Product;
 use App\Models\ProductDocument;
 use App\Models\ProductTemplate;
@@ -21,6 +22,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
+use Illuminate\Validation\ValidationException;
 
 const IMPORT_API = 'https://kontor.example.test/api/v1/kontor';
 const IMPORT_FILES = 'https://images.example.test/products';
@@ -385,4 +387,29 @@ test('the pages are walked until an empty one', function () {
         ->and($run->total)->toBe(4);
 
     Http::assertSent(fn ($request) => ($request['paging']['skip'] ?? null) === 3);
+});
+
+test('an import cannot start while the organization needs a plan', function () {
+    [$user, $organization] = distributorWithImportSource();
+    $organization->update(['billing_exempt' => false]);
+
+    runImport($user, $organization);
+})->throws(ValidationException::class, 'Choose a plan to add to your organization again.');
+
+test('articles past the plan\'s product limit are not imported, and say why', function () {
+    [$user, $organization] = distributorWithImportSource();
+    $organization->update(['billing_exempt' => false]);
+    subscribeTo($organization, Plan::factory()->create(['max_products' => 1]));
+    fakeKontorCatalogue([
+        kontorRow(),
+        kontorRow(['Artnr' => 'gri04041', 'Artean' => '4048565040419', 'Mpn' => '04041']),
+    ]);
+
+    $run = runImport($user, $organization);
+
+    expect($organization->products()->count())->toBe(1)
+        ->and($run->created)->toBe(1)
+        ->and($run->failed)->toBe(1)
+        ->and($run->failures[0]['article'])->toBe('gri04041')
+        ->and($run->failures[0]['reason'])->toBe('Your plan allows 1 product. Upgrade your plan to add more.');
 });

@@ -2,6 +2,8 @@
 
 namespace App\Filament\Widgets;
 
+use App\Enums\OrganizationStatus;
+use App\Filament\Resources\Organizations\OrganizationResource;
 use App\Models\Organization;
 use App\Models\User;
 use Filament\Widgets\StatsOverviewWidget;
@@ -18,6 +20,8 @@ class StatsOverview extends StatsOverviewWidget
                 ->description("{$newUsers} joined in the last 7 days"),
             Stat::make('Organizations', Organization::count()),
             Stat::make('Users without an organization', User::whereDoesntHave('organizations')->count()),
+            Stat::make('Applications awaiting review', Organization::where('status', OrganizationStatus::Submitted)->count())
+                ->url(OrganizationResource::getUrl('index', ['tab' => 'review'])),
         ];
     }
 }

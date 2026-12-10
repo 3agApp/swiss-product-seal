@@ -4,11 +4,15 @@ namespace App\Models;
 
 use App\Concerns\GeneratesUniqueOrganizationSlugs;
 use App\Enums\Country;
+use App\Enums\LegalForm;
 use App\Enums\Locale;
+use App\Enums\OrganizationDocumentType;
 use App\Enums\OrganizationRole;
+use App\Enums\OrganizationStatus;
 use App\Enums\OrganizationType;
 use App\Enums\PublicProfileField;
 use App\Enums\SupplierConnectionStatus;
+use App\Support\OrganizationEntitlements;
 use Carbon\CarbonImmutable;
 use Database\Factories\OrganizationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -21,12 +25,27 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Collection as SupportCollection;
+use Laravel\Cashier\Billable;
 
 /**
  * @property int $id
  * @property string $name
  * @property string $slug
  * @property OrganizationType $type
+ * @property OrganizationStatus $status
+ * @property string|null $legal_name
+ * @property LegalForm|null $legal_form
+ * @property string|null $registration_number
+ * @property string|null $business_description
+ * @property CarbonImmutable|null $submitted_at
+ * @property CarbonImmutable|null $reviewed_at
+ * @property string|null $rejection_reason
+ * @property string|null $stripe_id
+ * @property string|null $pm_type
+ * @property string|null $pm_last_four
+ * @property CarbonImmutable|null $trial_ends_at
+ * @property bool $billing_exempt
+ * @property CarbonImmutable|null $billing_grace_ends_at
  * @property Locale $locale
  * @property string|null $logo_path
  * @property string|null $street
@@ -56,17 +75,23 @@ use Illuminate\Support\Collection as SupportCollection;
  * @property-read Collection<int, SupplierConnection> $supplierConnections
  * @property-read Collection<int, SupplierConnection> $distributorConnections
  * @property-read Collection<int, Product> $suppliedProducts
+ * @property-read Collection<int, OrganizationDocument> $applicationDocuments
+ * @property-read Collection<int, OrganizationDocumentRequest> $documentRequests
+ * @property-read Collection<int, OrganizationDeclaration> $declarations
+ * @property-read OrganizationDeclaration|null $latestDeclaration
+ * @property-read OrganizationDocumentRequest|null $openDocumentRequest
  */
 #[Fillable([
-    'name', 'slug', 'type', 'locale',
+    'name', 'slug', 'type', 'status', 'locale',
+    'legal_name', 'legal_form', 'registration_number', 'business_description',
     'street', 'address_line_2', 'postal_code', 'city', 'country', 'map_url',
     'represented_by', 'phone', 'email', 'website', 'vat_number', 'production_countries',
-    'hidden_public_fields',
+    'hidden_public_fields', 'billing_exempt', 'billing_grace_ends_at',
 ])]
 class Organization extends Model
 {
     /** @use HasFactory<OrganizationFactory> */
-    use GeneratesUniqueOrganizationSlugs, HasFactory;
+    use Billable, GeneratesUniqueOrganizationSlugs, HasFactory;
 
     /**
      * The directory the organization's logo is kept in.
@@ -84,6 +109,7 @@ class Organization extends Model
      */
     protected $attributes = [
         'locale' => 'en',
+        'status' => 'approved',
     ];
 
     /**
@@ -119,6 +145,13 @@ class Organization extends Model
     {
         return [
             'type' => OrganizationType::class,
+            'status' => OrganizationStatus::class,
+            'legal_form' => LegalForm::class,
+            'submitted_at' => 'datetime',
+            'reviewed_at' => 'datetime',
+            'trial_ends_at' => 'datetime',
+            'billing_exempt' => 'boolean',
+            'billing_grace_ends_at' => 'datetime',
             'locale' => Locale::class,
             'country' => Country::class,
             'production_countries' => AsEnumCollection::of(Country::class),
@@ -256,6 +289,168 @@ class Organization extends Model
     public function isSupplier(): bool
     {
         return $this->type === OrganizationType::Supplier;
+    }
+
+    /**
+     * Get what the organization's plan lets it do.
+     */
+    public function entitlements(): OrganizationEntitlements
+    {
+        return new OrganizationEntitlements($this);
+    }
+
+    /**
+     * Get the name Stripe knows the customer by: the registered one.
+     */
+    public function stripeName(): ?string
+    {
+        return $this->legal_name ?? $this->name;
+    }
+
+    /**
+     * Get the address Stripe sends invoices to: the company's own, or else
+     * its owner's.
+     */
+    public function stripeEmail(): ?string
+    {
+        return $this->email ?? $this->owner()?->getAttribute('email');
+    }
+
+    /**
+     * Get the address printed on the company's invoices.
+     *
+     * @return array{line1: string|null, line2: string|null, postal_code: string|null, city: string|null, country: string|null}
+     */
+    public function stripeAddress(): array
+    {
+        return [
+            'line1' => $this->street,
+            'line2' => $this->address_line_2,
+            'postal_code' => $this->postal_code,
+            'city' => $this->city,
+            'country' => $this->country?->value,
+        ];
+    }
+
+    /**
+     * Get the languages Stripe writes to the customer in.
+     *
+     * @return array<int, string>
+     */
+    public function stripePreferredLocales(): array
+    {
+        return [$this->locale->value];
+    }
+
+    /**
+     * Determine if the organization has been let in and may use the platform.
+     */
+    public function isActive(): bool
+    {
+        return $this->status->isActive();
+    }
+
+    /**
+     * The application details still missing before it can be sent.
+     *
+     * Keyed by field, so the form can mark each one. The address, contact
+     * and VAT fields are the same ones the company profile edits.
+     *
+     * @return array<string, string>
+     */
+    public function missingApplicationDetails(): array
+    {
+        $required = [
+            'legal_name' => __('legal name'),
+            'legal_form' => __('legal form'),
+            'registration_number' => __('company number (UID)'),
+            'street' => __('street'),
+            'postal_code' => __('postal code'),
+            'city' => __('city'),
+            'country' => __('country'),
+            'represented_by' => __('authorised signatory'),
+            'phone' => __('phone'),
+            'email' => __('email'),
+            'business_description' => __('what your company sells'),
+        ];
+
+        return collect($required)
+            ->filter(fn (string $label, string $field) => blank($this->getAttribute($field)))
+            ->all();
+    }
+
+    /**
+     * The kinds of document the application cannot be sent without and
+     * that have not been uploaded yet.
+     *
+     * An open request for more documents adds the kinds it named.
+     *
+     * @return list<OrganizationDocumentType>
+     */
+    public function missingApplicationDocuments(): array
+    {
+        $uploaded = $this->applicationDocuments()->pluck('type');
+
+        $openRequest = $this->openDocumentRequest()->first();
+        $requested = $openRequest->requested_types ?? collect();
+        $answered = $openRequest?->documents()->pluck('type') ?? collect();
+
+        return array_values(array_filter(
+            OrganizationDocumentType::cases(),
+            fn (OrganizationDocumentType $type): bool => ($type->isRequiredForApplication() && ! $uploaded->contains($type))
+                || ($requested->contains($type) && ! $answered->contains($type)),
+        ));
+    }
+
+    /**
+     * Get the papers the organization filed with its application.
+     *
+     * @return HasMany<OrganizationDocument, $this>
+     */
+    public function applicationDocuments(): HasMany
+    {
+        return $this->hasMany(OrganizationDocument::class)->latest('id');
+    }
+
+    /**
+     * Get every request the platform made for more documents, newest first.
+     *
+     * @return HasMany<OrganizationDocumentRequest, $this>
+     */
+    public function documentRequests(): HasMany
+    {
+        return $this->hasMany(OrganizationDocumentRequest::class)->latest('id');
+    }
+
+    /**
+     * Get the request for more documents still waiting on the applicant.
+     *
+     * @return HasOne<OrganizationDocumentRequest, $this>
+     */
+    public function openDocumentRequest(): HasOne
+    {
+        return $this->hasOne(OrganizationDocumentRequest::class)
+            ->ofMany(['id' => 'max'], fn ($query) => $query->whereNull('fulfilled_at'));
+    }
+
+    /**
+     * Get every declaration the organization signed, newest first.
+     *
+     * @return HasMany<OrganizationDeclaration, $this>
+     */
+    public function declarations(): HasMany
+    {
+        return $this->hasMany(OrganizationDeclaration::class)->latest('id');
+    }
+
+    /**
+     * Get the declaration signed most recently.
+     *
+     * @return HasOne<OrganizationDeclaration, $this>
+     */
+    public function latestDeclaration(): HasOne
+    {
+        return $this->hasOne(OrganizationDeclaration::class)->latestOfMany();
     }
 
     /**

@@ -3,8 +3,11 @@
 namespace App\Policies;
 
 use App\Enums\OrganizationPermission;
+use App\Enums\PlanLimit;
 use App\Models\Organization;
+use App\Models\OrganizationInvitation;
 use App\Models\User;
+use Illuminate\Auth\Access\Response;
 
 class OrganizationPolicy
 {
@@ -38,6 +41,56 @@ class OrganizationPolicy
     public function update(User $user, Organization $organization): bool
     {
         return $user->hasOrganizationPermission($organization, OrganizationPermission::UpdateOrganization);
+    }
+
+    /**
+     * Determine whether the user can read the organization's application,
+     * its papers and its signed declaration.
+     *
+     * Only a distributor applies, and the papers carry a copy of somebody's
+     * identity document, so only those who may change the organization see
+     * them.
+     */
+    public function viewApplication(User $user, Organization $organization): bool
+    {
+        return $organization->isDistributor()
+            && $user->hasOrganizationPermission($organization, OrganizationPermission::UpdateOrganization);
+    }
+
+    /**
+     * Determine whether the user can see the organization's plan and usage.
+     *
+     * Only an approved distributor pays, and only those who may change the
+     * organization need to know what it pays.
+     */
+    public function viewBilling(User $user, Organization $organization): bool
+    {
+        return $organization->isDistributor()
+            && $organization->isActive()
+            && $user->hasOrganizationPermission($organization, OrganizationPermission::UpdateOrganization);
+    }
+
+    /**
+     * Determine whether the user can choose, change or cancel the plan.
+     *
+     * The owner alone, since it commits the company to paying.
+     */
+    public function manageBilling(User $user, Organization $organization): bool
+    {
+        return $this->viewBilling($user, $organization)
+            && $user->hasOrganizationPermission($organization, OrganizationPermission::ManageBilling);
+    }
+
+    /**
+     * Determine whether the user can change and send the application.
+     *
+     * Only while it is the applicant's turn: once sent it is read as it
+     * stands, and once decided there is nothing left to send.
+     */
+    public function editApplication(User $user, Organization $organization): bool
+    {
+        return $this->viewApplication($user, $organization)
+            && $organization->status->isEditableByApplicant();
     }
 
     /**
@@ -89,9 +142,13 @@ class OrganizationPolicy
     /**
      * Determine whether the user can add a member to the organization.
      */
-    public function addMember(User $user, Organization $organization): bool
+    public function addMember(User $user, Organization $organization): Response|bool
     {
-        return $user->hasOrganizationPermission($organization, OrganizationPermission::AddMember);
+        if (! $user->hasOrganizationPermission($organization, OrganizationPermission::AddMember)) {
+            return false;
+        }
+
+        return $organization->entitlements()->authorize(PlanLimit::Members);
     }
 
     /**
@@ -113,9 +170,32 @@ class OrganizationPolicy
     /**
      * Determine whether the user can invite members to the organization.
      */
-    public function inviteMember(User $user, Organization $organization): bool
+    public function inviteMember(User $user, Organization $organization): Response|bool
     {
-        return $user->hasOrganizationPermission($organization, OrganizationPermission::CreateInvitation);
+        if (! $user->hasOrganizationPermission($organization, OrganizationPermission::CreateInvitation)) {
+            return false;
+        }
+
+        /**
+         * A pending invitation holds a seat, so the plan is asked when one
+         * is sent rather than when it is accepted.
+         */
+        return $organization->entitlements()->authorize(PlanLimit::Members);
+    }
+
+    /**
+     * Determine whether the user can send an invitation again.
+     *
+     * A live invitation already holds its seat. An expired one gave it up,
+     * so sending it again takes a seat like a new one.
+     */
+    public function resendInvitation(User $user, Organization $organization, OrganizationInvitation $invitation): Response|bool
+    {
+        if (! $user->hasOrganizationPermission($organization, OrganizationPermission::CreateInvitation)) {
+            return false;
+        }
+
+        return $organization->entitlements()->authorize(PlanLimit::Members, $invitation->isExpired() ? 1 : 0);
     }
 
     /**

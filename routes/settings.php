@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Organizations\OrganizationAiSettingController;
+use App\Http\Controllers\Organizations\OrganizationApplicationController;
+use App\Http\Controllers\Organizations\OrganizationBillingController;
 use App\Http\Controllers\Organizations\OrganizationController;
 use App\Http\Controllers\Organizations\OrganizationInvitationController;
 use App\Http\Controllers\Organizations\OrganizationLogoController;
@@ -53,6 +55,22 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('settings/organizations/{organization}', [OrganizationController::class, 'destroy'])->name('organizations.destroy');
         Route::post('settings/organizations/{organization}/switch', [OrganizationController::class, 'switch'])->name('organizations.switch');
         Route::delete('settings/organizations/{organization}/leave', [OrganizationController::class, 'leave'])->name('organizations.leave');
+
+        /**
+         * A distributor's application to be let in. Reachable while it is
+         * still waiting, unlike everything under the organization itself.
+         */
+        Route::get('settings/organizations/{organization}/application', [OrganizationApplicationController::class, 'show'])->name('organizations.application.show');
+        Route::patch('settings/organizations/{organization}/application', [OrganizationApplicationController::class, 'update'])->name('organizations.application.update');
+        Route::post('settings/organizations/{organization}/application/documents', [OrganizationApplicationController::class, 'storeDocument'])->name('organizations.application.documents.store');
+        Route::get('settings/organizations/{organization}/application/documents/{document}', [OrganizationApplicationController::class, 'showDocument'])->name('organizations.application.documents.show');
+        Route::delete('settings/organizations/{organization}/application/documents/{document}', [OrganizationApplicationController::class, 'destroyDocument'])->name('organizations.application.documents.destroy');
+        Route::post('settings/organizations/{organization}/application/submit', [OrganizationApplicationController::class, 'submit'])->name('organizations.application.submit');
+        Route::get('settings/organizations/{organization}/application/declaration', [OrganizationApplicationController::class, 'declaration'])->name('organizations.application.declaration');
+
+        Route::get('settings/organizations/{organization}/billing', [OrganizationBillingController::class, 'show'])->name('organizations.billing.show');
+        Route::post('settings/organizations/{organization}/billing/checkout', [OrganizationBillingController::class, 'checkout'])->name('organizations.billing.checkout');
+        Route::get('settings/organizations/{organization}/billing/portal', [OrganizationBillingController::class, 'portal'])->name('organizations.billing.portal');
 
         Route::patch('settings/organizations/{organization}/ai-provider', [OrganizationAiSettingController::class, 'update'])->name('organizations.ai-provider.update');
         Route::delete('settings/organizations/{organization}/ai-provider', [OrganizationAiSettingController::class, 'destroy'])->name('organizations.ai-provider.destroy');

@@ -16,7 +16,7 @@ test('an organization is created through the switcher dialog', function () {
         ->assertSee('Create a new organization')
         ->fill('@create-organization-name', 'Acme Compliance')
         ->click('@create-organization-submit')
-        ->assertPathIs('/settings/organizations/acme-compliance')
+        ->assertPathIs('/settings/organizations/acme-compliance/application')
         ->assertNoJavaScriptErrors();
 
     expect(Organization::where('name', 'Acme Compliance')->sole())
