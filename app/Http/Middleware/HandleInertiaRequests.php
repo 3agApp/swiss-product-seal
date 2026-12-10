@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Enums\Locale;
 use App\Enums\OrganizationType;
+use App\Enums\PlanLimit;
 use App\Models\OrganizationInvitation;
 use App\Models\SupplierConnection;
 use App\Models\User;
@@ -83,6 +84,18 @@ class HandleInertiaRequests extends Middleware
 
         if ($summary === null) {
             return null;
+        }
+
+        /**
+         * A limit is only news to someone whose role lets them add to it;
+         * a plain member was never offered the button it stands in for.
+         */
+        $role = $user->organizationRole($organization);
+
+        foreach (PlanLimit::cases() as $limit) {
+            if (! ($role?->hasPermission($limit->permission()) ?? false)) {
+                $summary['limitMessages'][$limit->value] = null;
+            }
         }
 
         return [

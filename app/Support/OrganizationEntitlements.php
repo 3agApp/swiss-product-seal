@@ -62,10 +62,15 @@ class OrganizationEntitlements
 
     /**
      * Determine if no plan applies to the organization at all.
+     *
+     * A distributor still applying cannot buy a plan yet, so it is not held
+     * to one: its people can invite a colleague to help with the papers.
+     * Everything else it might add is closed to it until approval anyway.
      */
     public function isUnrestricted(): bool
     {
         return ! $this->organization->isDistributor()
+            || ! $this->organization->isActive()
             || $this->organization->billing_exempt
             || $this->inGracePeriod();
     }

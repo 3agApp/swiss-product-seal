@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
+use Stripe\ApiRequestor;
+use Stripe\Exception\InvalidRequestException;
+use Stripe\HttpClient\ClientInterface;
 
 beforeEach(function () {
     Notification::fake();
@@ -276,4 +279,102 @@ test('the billing portal needs a Stripe customer to open', function () {
     $this->actingAs($owner)
         ->get(route('organizations.billing.portal', $organization))
         ->assertNotFound();
+});
+
+test('a distributor still applying can invite a colleague to help', function () {
+    [$owner, $organization] = billableDistributor(attributes: ['status' => 'draft']);
+
+    $this->actingAs($owner)
+        ->post(route('organizations.invitations.store', $organization), [
+            'email' => 'colleague@example.com',
+            'role' => OrganizationRole::Admin->value,
+        ])
+        ->assertRedirect(route('organizations.edit', $organization));
+
+    expect($organization->invitations()->where('email', 'colleague@example.com')->exists())->toBeTrue();
+});
+
+test('plan limits are only explained to those whose role could add more', function () {
+    [$member, $organization] = billableDistributor(OrganizationRole::Member);
+
+    $this->actingAs($member)
+        ->get(route('dashboard', ['current_organization' => $organization->slug]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('billing.banner.state', 'read_only')
+            ->where('billing.limitMessages.products', null)
+            ->where('billing.limitMessages.members', null));
+});
+
+test('an unpaid subscription has to be settled before another is started', function () {
+    [$owner, $organization] = billableDistributor();
+    $plan = Plan::factory()->create();
+    subscribeTo($organization, $plan, status: 'incomplete');
+
+    $this->mock(StartPlanCheckout::class)->shouldNotReceive('handle');
+
+    $this->actingAs($owner)
+        ->from(route('organizations.billing.show', $organization))
+        ->post(route('organizations.billing.checkout', $organization), ['plan' => $plan->id, 'interval' => 'monthly'])
+        ->assertRedirect(route('organizations.billing.show', $organization));
+});
+
+test('the owner is told when Stripe cannot open the payment page', function () {
+    [$owner, $organization] = billableDistributor();
+    $plan = Plan::factory()->create();
+
+    $this->mock(StartPlanCheckout::class)
+        ->shouldReceive('handle')
+        ->andThrow(InvalidRequestException::factory('No such price'));
+
+    $this->actingAs($owner)
+        ->from(route('organizations.billing.show', $organization))
+        ->post(route('organizations.billing.checkout', $organization), ['plan' => $plan->id, 'interval' => 'monthly'])
+        ->assertRedirect(route('organizations.billing.show', $organization))
+        ->assertInertiaFlash('toast', ['type' => 'error', 'message' => 'The payment page could not be opened. Please try again in a moment.']);
+});
+
+test('opening a payment page closes the ones opened before, so only one can be paid', function () {
+    config(['cashier.secret' => 'sk_test_fake']);
+
+    [, $organization] = billableDistributor(attributes: ['stripe_id' => 'cus_test123']);
+    $plan = Plan::factory()->create();
+
+    $stripe = new class implements ClientInterface
+    {
+        /** @var list<string> */
+        public array $requests = [];
+
+        public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
+        {
+            $path = (string) parse_url($absUrl, PHP_URL_PATH);
+            $this->requests[] = strtoupper($method).' '.$path;
+
+            $body = match (true) {
+                str_starts_with($path, '/v1/customers/') => ['id' => 'cus_test123', 'object' => 'customer'],
+                $method === 'get' && $path === '/v1/checkout/sessions' => [
+                    'object' => 'list',
+                    'url' => '/v1/checkout/sessions',
+                    'has_more' => false,
+                    'data' => [['id' => 'cs_old', 'object' => 'checkout.session']],
+                ],
+                str_ends_with($path, '/expire') => ['id' => 'cs_old', 'object' => 'checkout.session', 'status' => 'expired'],
+                default => ['id' => 'cs_new', 'object' => 'checkout.session', 'url' => 'https://checkout.stripe.com/c/pay/cs_new'],
+            };
+
+            return [json_encode($body), 200, []];
+        }
+    };
+
+    ApiRequestor::setHttpClient($stripe);
+
+    try {
+        $url = app(StartPlanCheckout::class)->handle($organization, $plan, 'monthly', 'https://example.test/billing');
+    } finally {
+        ApiRequestor::setHttpClient(null);
+    }
+
+    expect($url)->toBe('https://checkout.stripe.com/c/pay/cs_new')
+        ->and($stripe->requests)->toContain('POST /v1/checkout/sessions/cs_old/expire')
+        ->and(array_search('POST /v1/checkout/sessions/cs_old/expire', $stripe->requests))
+        ->toBeLessThan(array_search('POST /v1/checkout/sessions', $stripe->requests));
 });

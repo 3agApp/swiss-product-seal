@@ -28,6 +28,17 @@ enum PlanLimit: string
     }
 
     /**
+     * Get the permission a member needs to add to what the limit counts.
+     */
+    public function permission(): OrganizationPermission
+    {
+        return match ($this) {
+            self::Products => OrganizationPermission::CreateProduct,
+            self::Members => OrganizationPermission::CreateInvitation,
+        };
+    }
+
+    /**
      * Get the display label for the limit.
      */
     public function label(): string

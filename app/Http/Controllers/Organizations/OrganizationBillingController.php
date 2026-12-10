@@ -7,12 +7,15 @@ use App\Enums\PlanLimit;
 use App\Http\Controllers\Controller;
 use App\Models\Organization;
 use App\Models\Plan;
+use App\Support\OrganizationEntitlements;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Laravel\Cashier\Subscription;
+use Stripe\Exception\ApiErrorException;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
@@ -94,7 +97,18 @@ class OrganizationBillingController extends Controller
             'interval' => ['required', Rule::in(['monthly', 'yearly'])],
         ]);
 
-        if ($organization->entitlements()->subscription() !== null) {
+        /**
+         * Any subscription not yet ended counts, an unpaid one included:
+         * it is settled or cancelled through Manage billing, not by
+         * starting another beside it.
+         */
+        $hasSubscription = Subscription::query()
+            ->where($organization->getForeignKey(), $organization->id)
+            ->where('type', OrganizationEntitlements::SUBSCRIPTION)
+            ->get()
+            ->contains(fn (Subscription $subscription): bool => ! $subscription->ended());
+
+        if ($hasSubscription) {
             Inertia::flash('toast', [
                 'type' => 'error',
                 'message' => __('Your organization already has a plan. Change it under Manage billing.'),
@@ -103,12 +117,23 @@ class OrganizationBillingController extends Controller
             return back();
         }
 
-        $url = $checkout->handle(
-            $organization,
-            Plan::query()->whereKey($validated['plan'])->firstOrFail(),
-            $validated['interval'],
-            route('organizations.billing.show', $organization),
-        );
+        try {
+            $url = $checkout->handle(
+                $organization,
+                Plan::query()->whereKey($validated['plan'])->firstOrFail(),
+                $validated['interval'],
+                route('organizations.billing.show', $organization),
+            );
+        } catch (ApiErrorException $exception) {
+            report($exception);
+
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('The payment page could not be opened. Please try again in a moment.'),
+            ]);
+
+            return back();
+        }
 
         return Inertia::location($url);
     }

@@ -80,6 +80,7 @@ export default function OrganizationBilling({
                 'currentPlanName',
                 'usage',
                 'plans',
+                'billing',
             ],
             onFinish: () => setPolls((count) => count + 1),
         },
@@ -170,7 +171,11 @@ export default function OrganizationBilling({
                     <Heading variant="small" title={t('Usage')} />
                     <div className="grid gap-4 sm:grid-cols-2">
                         {usage.map((item) => (
-                            <UsageBar key={item.key} usage={item} />
+                            <UsageBar
+                                key={item.key}
+                                usage={item}
+                                readOnly={standing === 'read_only'}
+                            />
                         ))}
                     </div>
                 </section>
@@ -357,14 +362,24 @@ function StandingSummary({
     );
 }
 
-function UsageBar({ usage }: { usage: PlanUsage }) {
+function UsageBar({
+    usage,
+    readOnly,
+}: {
+    usage: PlanUsage;
+    readOnly: boolean;
+}) {
+    /**
+     * Without a plan the ceiling is nothing at all, which reads as "2 of 0".
+     * What is already there is kept, so the count is shown on its own.
+     */
     const percentage =
-        usage.max === null || usage.max === 0
-            ? usage.max === 0
-                ? 100
-                : 0
-            : Math.min(100, Math.round((usage.used / usage.max) * 100));
-    const full = usage.max !== null && usage.used >= usage.max;
+        readOnly || usage.max === null
+            ? 0
+            : usage.max === 0
+              ? 100
+              : Math.min(100, Math.round((usage.used / usage.max) * 100));
+    const full = !readOnly && usage.max !== null && usage.used >= usage.max;
 
     return (
         <div
@@ -374,12 +389,14 @@ function UsageBar({ usage }: { usage: PlanUsage }) {
             <div className="flex items-baseline justify-between gap-2 text-sm">
                 <span className="font-medium">{usage.label}</span>
                 <span className="text-muted-foreground tabular-nums">
-                    {usage.max === null
-                        ? t(':used (no limit)', { used: usage.used })
-                        : t(':used of :max', {
-                              used: usage.used,
-                              max: usage.max,
-                          })}
+                    {readOnly
+                        ? t(':used (no plan yet)', { used: usage.used })
+                        : usage.max === null
+                          ? t(':used (no limit)', { used: usage.used })
+                          : t(':used of :max', {
+                                used: usage.used,
+                                max: usage.max,
+                            })}
                 </span>
             </div>
             <div className="bg-muted h-2 overflow-hidden rounded-full">

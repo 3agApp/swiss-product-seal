@@ -28,7 +28,7 @@ test('the owner compares plans by interval and sees what the organization uses',
         ->assertSee('Business')
         ->assertSee('25 products')
         ->assertSee('Unlimited team members')
-        ->assertSeeIn('@billing-usage-products', '2 of 0')
+        ->assertSeeIn('@billing-usage-products', '2 (no plan yet)')
         ->assertSee('/ month')
         ->click('@billing-interval-yearly')
         ->assertSee('/ year')

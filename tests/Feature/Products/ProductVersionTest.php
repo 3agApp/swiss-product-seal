@@ -14,6 +14,7 @@ use App\Models\ProductFamily;
 use App\Models\ProductTranslation;
 use App\Models\ProductUnit;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -366,4 +367,9 @@ test('a new version counts against the plan\'s product limit', function () {
     addVersion($organization, $product)->assertForbidden();
 
     expect($organization->products()->count())->toBe(1);
+
+    $this->withoutExceptionHandling();
+
+    expect(fn () => addVersion($organization, $product))
+        ->toThrow(AuthorizationException::class, 'Your plan allows 1 product. Upgrade your plan to add more.');
 });

@@ -1346,5 +1346,7 @@
     "Your plan allows :count product. Upgrade your plan to add more.|Your plan allows :count products. Upgrade your plan to add more.": "Il vostro piano consente :count prodotto. Passate a un piano superiore per aggiungerne altri.|Il vostro piano consente :count prodotti. Passate a un piano superiore per aggiungerne altri.",
     "Your plan allows :count team member. Upgrade your plan to add more.|Your plan allows :count team members. Upgrade your plan to add more.": "Il vostro piano consente :count membro del team. Passate a un piano superiore per aggiungerne altri.|Il vostro piano consente :count membri del team. Passate a un piano superiore per aggiungerne altri.",
     "Your organization already has a plan. Change it under Manage billing.": "La vostra organizzazione ha già un piano. Modificatelo in «Gestisci la fatturazione».",
-    ":organizationName has no room for more members on its current plan. Ask them to upgrade, then accept again.": ":organizationName non ha più posto per nuovi membri con il piano attuale. Chiedete di passare a un piano superiore, poi accettate di nuovo."
+    ":organizationName has no room for more members on its current plan. Ask them to upgrade, then accept again.": ":organizationName non ha più posto per nuovi membri con il piano attuale. Chiedete di passare a un piano superiore, poi accettate di nuovo.",
+    ":used (no plan yet)": ":used (ancora nessun piano)",
+    "The payment page could not be opened. Please try again in a moment.": "Non è stato possibile aprire la pagina di pagamento. Riprovate tra un momento."
 }

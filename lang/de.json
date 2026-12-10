@@ -1346,5 +1346,7 @@
     "Your plan allows :count product. Upgrade your plan to add more.|Your plan allows :count products. Upgrade your plan to add more.": "Ihr Abo erlaubt :count Produkt. Wechseln Sie zu einem grösseren Abo, um weitere hinzuzufügen.|Ihr Abo erlaubt :count Produkte. Wechseln Sie zu einem grösseren Abo, um weitere hinzuzufügen.",
     "Your plan allows :count team member. Upgrade your plan to add more.|Your plan allows :count team members. Upgrade your plan to add more.": "Ihr Abo erlaubt :count Teammitglied. Wechseln Sie zu einem grösseren Abo, um weitere hinzuzufügen.|Ihr Abo erlaubt :count Teammitglieder. Wechseln Sie zu einem grösseren Abo, um weitere hinzuzufügen.",
     "Your organization already has a plan. Change it under Manage billing.": "Ihre Organisation hat bereits ein Abo. Ändern Sie es unter «Abrechnung verwalten».",
-    ":organizationName has no room for more members on its current plan. Ask them to upgrade, then accept again.": ":organizationName hat in seinem aktuellen Abo keinen Platz für weitere Mitglieder. Bitten Sie um ein grösseres Abo und nehmen Sie dann erneut an."
+    ":organizationName has no room for more members on its current plan. Ask them to upgrade, then accept again.": ":organizationName hat in seinem aktuellen Abo keinen Platz für weitere Mitglieder. Bitten Sie um ein grösseres Abo und nehmen Sie dann erneut an.",
+    ":used (no plan yet)": ":used (noch kein Abo)",
+    "The payment page could not be opened. Please try again in a moment.": "Die Zahlungsseite konnte nicht geöffnet werden. Bitte versuchen Sie es in einem Moment erneut."
 }

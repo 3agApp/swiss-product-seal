@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Products;
 
 use App\Models\Product;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
@@ -26,13 +27,22 @@ class StoreProductVersionRequest extends FormRequest
      * organization -- the distributor -- and may also edit the one it is
      * copied from.
      */
-    public function authorize(): bool
+    public function authorize(): Response|bool
     {
         /** @var Product $product */
         $product = $this->route('product');
 
-        return Gate::allows('create', [Product::class, $this->route('current_organization')])
-            && Gate::allows('update', $product);
+        /**
+         * Inspected rather than asked, so a refusal from the plan arrives
+         * with its reason.
+         */
+        $create = Gate::inspect('create', [Product::class, $this->route('current_organization')]);
+
+        if ($create->denied()) {
+            return $create;
+        }
+
+        return Gate::allows('update', $product);
     }
 
     /**
