@@ -39,5 +39,6 @@
         <env name="TURNSTILE_SITE_KEY" value="1x00000000000000000000AA"/>
         <env name="TURNSTILE_SECRET_KEY" value="1x0000000000000000000000000000000AA"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="STRIPE_PORTAL_CONFIGURATION" value=""/>
     </php>
 </phpunit>

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\PlanLimit;
 use App\Models\LabelBatch;
 use App\Models\Organization;
 use App\Models\Product;
@@ -18,6 +19,7 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 
@@ -60,9 +62,13 @@ class SerialLabelController extends Controller
             'issued_for.required' => __('Say who or what these labels are for, such as a customer, shipment or order.'),
         ]);
 
+        $quantity = (int) $validated['quantity'];
+
+        $this->ensurePlanAllows($product, $quantity);
+
         LabelBatch::issue(
             $product,
-            (int) $validated['quantity'],
+            $quantity,
             $validated['issued_for'],
             $validated['note'] ?? null,
             $request->user(),
@@ -74,6 +80,29 @@ class SerialLabelController extends Controller
         return to_route('products.edit', [
             'current_organization' => $currentOrganization->slug,
             'product' => $product->id,
+        ]);
+    }
+
+    /**
+     * Refuse a run the organization's plan has no room for this month,
+     * saying how many it may still issue when that is some.
+     */
+    protected function ensurePlanAllows(Product $product, int $quantity): void
+    {
+        $entitlements = $product->organization->entitlements();
+        $response = $entitlements->authorize(PlanLimit::SerialLabels, $quantity);
+
+        if ($response->allowed()) {
+            return;
+        }
+
+        $max = $entitlements->limitFor(PlanLimit::SerialLabels);
+        $left = $max === null ? 0 : max(0, $max - PlanLimit::SerialLabels->usage($product->organization));
+
+        throw ValidationException::withMessages([
+            'quantity' => $left > 0
+                ? trans_choice('Your plan has :count serialised label left this month.|Your plan has :count serialised labels left this month.', $left)
+                : $response->message(),
         ]);
     }
 

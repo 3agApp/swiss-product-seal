@@ -33,6 +33,9 @@ class PlansTable
                 TextColumn::make('max_members')
                     ->label('Team members')
                     ->placeholder('Unlimited'),
+                TextColumn::make('max_serial_labels_per_month')
+                    ->label('Labels a month')
+                    ->placeholder('Unlimited'),
                 IconColumn::make('is_active')
                     ->label('Offered')
                     ->boolean(),

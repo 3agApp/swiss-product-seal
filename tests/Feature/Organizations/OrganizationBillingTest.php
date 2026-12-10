@@ -4,6 +4,7 @@ use App\Actions\Organizations\StartPlanCheckout;
 use App\Enums\OrganizationRole;
 use App\Enums\OrganizationType;
 use App\Enums\PlanLimit;
+use App\Models\LabelBatch;
 use App\Models\Organization;
 use App\Models\OrganizationInvitation;
 use App\Models\Plan;
@@ -60,6 +61,40 @@ test('a plan bought during the grace period applies its limits at once', functio
     expect($organization->entitlements()->limitFor(PlanLimit::Products))->toBe(2)
         ->and(Gate::forUser($owner)->allows('create', [Product::class, $organization]))->toBeFalse()
         ->and($organization->entitlements()->banner())->toBeNull();
+});
+
+test('a plan caps the serialised labels issued in a month, and says how many are left', function () {
+    [$owner, $organization] = billableDistributor();
+    subscribeTo($organization, Plan::factory()->create(['max_serial_labels_per_month' => 30]));
+    $product = Product::factory()->for($organization)->create();
+    $issue = fn (int $quantity) => $this->actingAs($owner)->post(
+        route('products.label-batches.store', ['current_organization' => $organization->slug, 'product' => $product->id]),
+        ['quantity' => $quantity, 'issued_for' => 'Spielwaren Muster AG'],
+    );
+
+    $issue(25)->assertSessionHasNoErrors();
+    $issue(10)->assertSessionHasErrors(['quantity' => 'Your plan has 5 serialised labels left this month.']);
+    $issue(5)->assertSessionHasNoErrors();
+    $issue(1)->assertSessionHasErrors(['quantity' => 'Your plan allows 30 serialised labels a month. Upgrade your plan to issue more.']);
+
+    expect(LabelBatch::sum('quantity'))->toBe(30)
+        ->and($organization->entitlements()->summary()['limitMessages']['serial_labels'])
+        ->toBe('Your plan allows 30 serialised labels a month. Upgrade your plan to issue more.');
+});
+
+test('the serialised label allowance starts again each month', function () {
+    [$owner, $organization] = billableDistributor();
+    subscribeTo($organization, Plan::factory()->create(['max_serial_labels_per_month' => 10]));
+    $product = Product::factory()->for($organization)->create();
+
+    $this->travelTo(now()->startOfMonth()->addDays(3));
+    LabelBatch::issue($product, 10, 'September run', null, $owner, $organization);
+
+    expect($organization->entitlements()->allows(PlanLimit::SerialLabels))->toBeFalse();
+
+    $this->travelTo(now()->addMonthNoOverflow()->startOfMonth());
+
+    expect($organization->entitlements()->allows(PlanLimit::SerialLabels, 10))->toBeTrue();
 });
 
 test('a supplier is never limited', function () {

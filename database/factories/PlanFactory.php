@@ -30,6 +30,7 @@ class PlanFactory extends Factory
             'yearly_price' => 49000,
             'max_products' => 50,
             'max_members' => 3,
+            'max_serial_labels_per_month' => 500,
             'is_active' => true,
             'sort_order' => 0,
         ];
@@ -43,6 +44,7 @@ class PlanFactory extends Factory
         return $this->state(fn (array $attributes) => [
             'max_products' => null,
             'max_members' => null,
+            'max_serial_labels_per_month' => null,
         ]);
     }
 }

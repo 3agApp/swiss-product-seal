@@ -1,4 +1,4 @@
-export type PlanLimitKey = 'products' | 'members';
+export type PlanLimitKey = 'products' | 'members' | 'serial_labels';
 
 export type BillingBanner = {
     state: 'grace' | 'read_only';
