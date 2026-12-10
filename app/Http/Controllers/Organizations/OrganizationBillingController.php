@@ -148,6 +148,9 @@ class OrganizationBillingController extends Controller
 
         abort_unless($organization->hasStripeId(), 404);
 
-        return $organization->redirectToBillingPortal(route('organizations.billing.show', $organization));
+        return $organization->redirectToBillingPortal(
+            route('organizations.billing.show', $organization),
+            array_filter(['configuration' => config('billing.portal_configuration')]),
+        );
     }
 }
