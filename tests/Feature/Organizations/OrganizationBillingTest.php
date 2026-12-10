@@ -52,6 +52,16 @@ test('a distributor has no limits while exempt or in its grace period', function
     'grace period' => [['billing_grace_ends_at' => now()->addDays(3)], 'grace'],
 ]);
 
+test('a plan bought during the grace period applies its limits at once', function () {
+    [$owner, $organization] = billableDistributor(attributes: ['billing_grace_ends_at' => now()->addDays(3)]);
+    Product::factory()->for($organization)->count(2)->create();
+    subscribeTo($organization, Plan::factory()->create(['max_products' => 2]));
+
+    expect($organization->entitlements()->limitFor(PlanLimit::Products))->toBe(2)
+        ->and(Gate::forUser($owner)->allows('create', [Product::class, $organization]))->toBeFalse()
+        ->and($organization->entitlements()->banner())->toBeNull();
+});
+
 test('a supplier is never limited', function () {
     [$owner, $organization] = newOrganizationMember(organizationAttributes: [
         ...Organization::factory()->billable()->raw(),
