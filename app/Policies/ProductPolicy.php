@@ -3,9 +3,11 @@
 namespace App\Policies;
 
 use App\Enums\OrganizationPermission;
+use App\Enums\PlanLimit;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\User;
+use Illuminate\Auth\Access\Response;
 
 class ProductPolicy
 {
@@ -34,10 +36,18 @@ class ProductPolicy
      * organization, so the type check is what keeps them from creating
      * products of their own.
      */
-    public function create(User $user, Organization $organization): bool
+    public function create(User $user, Organization $organization): Response|bool
     {
-        return $organization->isDistributor()
-            && $user->hasOrganizationPermission($organization, OrganizationPermission::CreateProduct);
+        if (! $organization->isDistributor()
+            || ! $user->hasOrganizationPermission($organization, OrganizationPermission::CreateProduct)) {
+            return false;
+        }
+
+        /**
+         * The plan decides how many products there may be, and says so when
+         * the answer is no.
+         */
+        return $organization->entitlements()->authorize(PlanLimit::Products);
     }
 
     /**

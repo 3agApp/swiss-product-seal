@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Organizations;
 
 use App\Enums\OrganizationRole;
+use App\Enums\PlanLimit;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Organizations\CreateOrganizationInvitationRequest;
 use App\Http\Requests\Organizations\RespondToOrganizationInvitationRequest;
@@ -89,7 +90,7 @@ class OrganizationInvitationController extends Controller
         abort_unless($invitation->organization_id === $organization->id, 404);
         abort_if($invitation->isAccepted(), 404);
 
-        Gate::authorize('inviteMember', $organization);
+        Gate::authorize('resendInvitation', [$organization, $invitation]);
 
         $invitation->update(['expires_at' => now()->addDays(3)]);
 
@@ -123,6 +124,18 @@ class OrganizationInvitationController extends Controller
     public function accept(RespondToOrganizationInvitationRequest $request, OrganizationInvitation $invitation): RedirectResponse
     {
         $user = $request->user();
+
+        /**
+         * The invitation already holds its seat, so accepting it adds
+         * nobody -- unless the plan has shrunk since it was sent.
+         */
+        if (! $invitation->organization->entitlements()->allows(PlanLimit::Members, adding: 0)) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __(':organizationName has no room for more members on its current plan. Ask them to upgrade, then accept again.', [
+                'organizationName' => $invitation->organization->name,
+            ])]);
+
+            return to_route('invitations.index');
+        }
 
         DB::transaction(function () use ($user, $invitation) {
             $organization = $invitation->organization;

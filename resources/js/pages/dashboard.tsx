@@ -8,6 +8,7 @@ import {
     UserPlus,
 } from 'lucide-react';
 import CompletenessMeter from '@/components/completeness-meter';
+import { PlanLimitNotice } from '@/components/plan-limit-notice';
 import ProductReviewStatusBadge from '@/components/product-review-status-badge';
 import ReviewProgress, { STAGE_TONES } from '@/components/review-progress';
 import { Button } from '@/components/ui/button';
@@ -913,8 +914,8 @@ export default function Dashboard({
                 <div className="flex flex-wrap items-end justify-between gap-4">
                     <h1 className="page-title">{t('Dashboard')}</h1>
 
-                    {canInviteSupplier || canCreateProduct ? (
-                        <div className="flex flex-wrap gap-2">
+                    {canInviteSupplier || canCreateProduct || !isSupplier ? (
+                        <div className="flex flex-wrap items-center gap-2">
                             {canInviteSupplier ? (
                                 <Button variant="outline" asChild>
                                     <Link
@@ -934,7 +935,9 @@ export default function Dashboard({
                                         <Plus /> {t('New product')}
                                     </Link>
                                 </Button>
-                            ) : null}
+                            ) : (
+                                <PlanLimitNotice limit="products" />
+                            )}
                         </div>
                     ) : null}
                 </div>

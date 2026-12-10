@@ -93,6 +93,15 @@ export function OrganizationSwitcher() {
                         <Badge variant="secondary" className="shrink-0">
                             {organization.typeLabel}
                         </Badge>
+                        {organization.isActive === false && (
+                            <Badge
+                                variant="outline"
+                                className="shrink-0"
+                                data-test="organization-switcher-pending"
+                            >
+                                {organization.statusLabel}
+                            </Badge>
+                        )}
                         {currentOrganization?.id === organization.id && (
                             <Check className="ml-auto h-4 w-4" />
                         )}

@@ -14,6 +14,9 @@ readonly class UserOrganization
         public ?string $role,
         public ?string $roleLabel,
         public ?bool $isCurrent = null,
+        public string $status = 'approved',
+        public string $statusLabel = '',
+        public bool $isActive = true,
     ) {
         //
     }

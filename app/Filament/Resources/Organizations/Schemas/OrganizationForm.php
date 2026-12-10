@@ -5,7 +5,9 @@ namespace App\Filament\Resources\Organizations\Schemas;
 use App\Enums\OrganizationType;
 use App\Models\Organization;
 use App\Rules\OrganizationName;
+use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 
@@ -41,6 +43,19 @@ class OrganizationForm
                             ->helperText(fn (?Organization $record): string => $record
                                 ? 'Fixed when the organization was created.'
                                 : 'Chosen when the organization is created.'),
+                    ]),
+                Section::make('Billing')
+                    ->description('Only distributors pay. Until the grace period ends a distributor may work without a plan; after it, it is read-only until it subscribes.')
+                    ->columns(2)
+                    ->columnSpanFull()
+                    ->visible(fn (?Organization $record): bool => $record?->isDistributor() ?? false)
+                    ->schema([
+                        Toggle::make('billing_exempt')
+                            ->label('Exempt from billing')
+                            ->helperText('No plan needed and no limits, for partners and test accounts.'),
+                        DateTimePicker::make('billing_grace_ends_at')
+                            ->label('Grace period ends')
+                            ->helperText('Leave empty for no grace period.'),
                     ]),
             ]);
     }

@@ -30,6 +30,7 @@ use App\Http\Controllers\SerialLabelController;
 use App\Http\Controllers\Suppliers\DistributorConnectionController;
 use App\Http\Controllers\Suppliers\SupplierConnectionClaimController;
 use App\Http\Controllers\Suppliers\SupplierConnectionController;
+use App\Http\Middleware\EnsureOrganizationIsActive;
 use App\Http\Middleware\EnsureOrganizationMembership;
 use App\Http\Middleware\EnsureOrganizationType;
 use App\Http\Middleware\SetPublicLocale;
@@ -87,7 +88,7 @@ Route::middleware(['throttle:unit-check', SetPublicLocale::class])->group(functi
 });
 
 Route::prefix('{current_organization}')
-    ->middleware(['auth', 'verified', EnsureOrganizationMembership::class])
+    ->middleware(['auth', 'verified', EnsureOrganizationMembership::class, EnsureOrganizationIsActive::class])
     ->group(function () {
         Route::get('dashboard', DashboardController::class)->name('dashboard');
         Route::get('search', SearchController::class)->name('search');

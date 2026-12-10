@@ -1,5 +1,5 @@
-import { ShieldCheck, Building2, UserRound } from 'lucide-react';
-import { Link } from '@inertiajs/react';
+import { ShieldCheck, Building2, CreditCard, UserRound } from 'lucide-react';
+import { Link, usePage } from '@inertiajs/react';
 import type { PropsWithChildren } from 'react';
 import Heading from '@/components/heading';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { cn, toUrl } from '@/lib/utils';
 import { edit } from '@/routes/profile';
 import { edit as editSecurity } from '@/routes/security';
 import { index as organizations } from '@/routes/organizations';
+import { show as billing } from '@/routes/organizations/billing';
 import type { NavItem } from '@/types';
 
 /**
@@ -16,16 +17,30 @@ import type { NavItem } from '@/types';
  * organization. A function rather than a constant, so the strings are looked
  * up after the translations load.
  */
-function navItems(): NavItem[] {
+function navItems(billingSlug: string | null): NavItem[] {
     return [
         { title: t('Profile'), href: edit(), icon: UserRound },
         { title: t('Security'), href: editSecurity(), icon: ShieldCheck },
         { title: t('Organizations'), href: organizations(), icon: Building2 },
+        ...(billingSlug
+            ? [
+                  {
+                      title: t('Billing'),
+                      href: billing(billingSlug),
+                      icon: CreditCard,
+                  },
+              ]
+            : []),
     ];
 }
 
 export default function SettingsLayout({ children }: PropsWithChildren) {
     const { isCurrentOrParentUrl } = useCurrentUrl();
+    const { currentOrganization, billing: billingSummary } = usePage().props;
+    const billingSlug =
+        billingSummary?.canView && currentOrganization
+            ? currentOrganization.slug
+            : null;
 
     return (
         <div className="workspace-page">
@@ -37,7 +52,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                         className="workspace-panel flex gap-1 overflow-x-auto p-2 lg:sticky lg:top-6 lg:flex-col"
                         aria-label={t('Settings')}
                     >
-                        {navItems().map((item) => (
+                        {navItems(billingSlug).map((item) => (
                             <Button
                                 key={toUrl(item.href)}
                                 size="sm"

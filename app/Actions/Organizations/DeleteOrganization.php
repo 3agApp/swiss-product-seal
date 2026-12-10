@@ -5,12 +5,14 @@ namespace App\Actions\Organizations;
 use App\Enums\SupplierConnectionStatus;
 use App\Models\Brand;
 use App\Models\Organization;
+use App\Models\OrganizationDocument;
 use App\Models\Product;
 use App\Models\ProductDocument;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Laravel\Cashier\Subscription;
 
 class DeleteOrganization
 {
@@ -27,6 +29,8 @@ class DeleteOrganization
      */
     public function handle(Organization $organization, ?User $keeping = null): void
     {
+        $this->cancelSubscriptions($organization);
+
         DB::transaction(function () use ($organization, $keeping) {
             User::query()
                 ->where('current_organization_id', $organization->id)
@@ -48,6 +52,13 @@ class DeleteOrganization
             Storage::disk(ProductDocument::DISK)->deleteDirectory($organization->logoDirectory());
 
             /**
+             * The application's papers and signed declarations go by
+             * cascade, which fires no model event, so their directory is
+             * cleared here.
+             */
+            Storage::disk(OrganizationDocument::DISK)->deleteDirectory(OrganizationDocument::directoryFor($organization));
+
+            /**
              * The brands under the company's own trades go with the
              * connections by cascade, which fires no model event, so their
              * logos are taken off the disk here -- once the delete has
@@ -63,6 +74,26 @@ class DeleteOrganization
             DB::afterCommit(fn () => $brandIds->each(fn (int $brandId) => Storage::disk(ProductDocument::DISK)
                 ->deleteDirectory(Brand::LOGO_DIRECTORY.'/'.$brandId)));
         });
+    }
+
+    /**
+     * Stop billing the company before it goes.
+     *
+     * Done first and outside the transaction: Stripe cannot be rolled back,
+     * and if it cannot be reached the company is better kept than deleted
+     * while still being charged.
+     */
+    private function cancelSubscriptions(Organization $organization): void
+    {
+        if ($organization->stripe_id === null) {
+            return;
+        }
+
+        Subscription::query()
+            ->where($organization->getForeignKey(), $organization->id)
+            ->get()
+            ->reject(fn (Subscription $subscription): bool => $subscription->ended())
+            ->each(fn (Subscription $subscription) => $subscription->cancelNow());
     }
 
     /**

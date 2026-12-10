@@ -20,7 +20,19 @@ export type Organization = {
     role?: OrganizationRole;
     roleLabel?: string;
     isCurrent?: boolean;
+    /** Where the organization stands with the platform's review. */
+    status: OrganizationStatus;
+    statusLabel: string;
+    /** Whether it has been approved and may use the platform. */
+    isActive: boolean;
 };
+
+export type OrganizationStatus =
+    | 'draft'
+    | 'submitted'
+    | 'documents_requested'
+    | 'approved'
+    | 'rejected';
 
 /** The company behind an organization, as its settings page edits it. */
 export type OrganizationProfile = {

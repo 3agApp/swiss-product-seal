@@ -14,7 +14,7 @@ test('a user without an organization creates their first one through the onboard
     $page->assertSee('Create your first organization')
         ->fill('@onboarding-organization-name', 'Acme Compliance')
         ->click('@onboarding-organization-submit')
-        ->assertPathIs('/settings/organizations/acme-compliance')
+        ->assertPathIs('/settings/organizations/acme-compliance/application')
         ->assertSee('Acme Compliance')
         ->assertNoJavaScriptErrors();
 

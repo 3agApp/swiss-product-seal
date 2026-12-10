@@ -1,5 +1,13 @@
-import { Form, Head, router, usePage } from '@inertiajs/react';
-import { ChevronDown, Mail, Send, UserPlus, X } from 'lucide-react';
+import { Form, Head, Link, router, usePage } from '@inertiajs/react';
+import {
+    ChevronDown,
+    CreditCard,
+    Hourglass,
+    Mail,
+    Send,
+    UserPlus,
+    X,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import AttentionList from '@/components/attention-list';
 import CancelInvitationModal from '@/components/cancel-invitation-modal';
@@ -9,10 +17,12 @@ import DeleteOrganizationModal from '@/components/delete-organization-modal';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import InviteMemberModal from '@/components/invite-member-modal';
+import { PlanLimitMessage } from '@/components/plan-limit-notice';
 import OrganizationAiProviderForm from '@/components/organization-ai-provider-form';
 import OrganizationProfileForm from '@/components/organization-profile-form';
 import RemoveMemberModal from '@/components/remove-member-modal';
 import SaveButton from '@/components/save-button';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -42,6 +52,8 @@ import { useInitials } from '@/hooks/use-initials';
 import { t, tk } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { edit, index, update } from '@/routes/organizations';
+import { show as showApplication } from '@/routes/organizations/application';
+import { show as showBilling } from '@/routes/organizations/billing';
 import { resend as resendInvitation } from '@/routes/organizations/invitations';
 import type {
     AiProviderOption,
@@ -64,6 +76,8 @@ type Props = {
     invitations: OrganizationInvitation[];
     attention: OrganizationAttentionItem[];
     permissions: OrganizationPermissions;
+    memberLimit: string | null;
+    canViewBilling: boolean;
     availableRoles: RoleOption[];
     aiProvider: AiProviderSetting | null;
     availableAiProviders: AiProviderOption[];
@@ -77,6 +91,8 @@ export default function OrganizationEdit({
     invitations,
     attention,
     permissions,
+    memberLimit,
+    canViewBilling,
     availableRoles,
     aiProvider,
     availableAiProviders,
@@ -156,6 +172,57 @@ export default function OrganizationEdit({
 
             <div className="flex flex-col space-y-10">
                 <AttentionList items={attentionItems} />
+
+                {!organization.isActive &&
+                organization.type === 'distributor' &&
+                permissions.canUpdateOrganization ? (
+                    <Alert data-test="organization-application-callout">
+                        <Hourglass className="size-4" />
+                        <AlertTitle>{organization.statusLabel}</AlertTitle>
+                        <AlertDescription>
+                            <p>
+                                {t(
+                                    'Your organization can use the platform once its application has been approved.',
+                                )}
+                            </p>
+                            <Button
+                                variant="secondary"
+                                className="mt-3"
+                                asChild
+                            >
+                                <Link href={showApplication(organization.slug)}>
+                                    {t('Open the application')}
+                                </Link>
+                            </Button>
+                        </AlertDescription>
+                    </Alert>
+                ) : null}
+
+                {canViewBilling ? (
+                    <div
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4"
+                        data-test="organization-billing-link"
+                    >
+                        <div className="flex items-center gap-3">
+                            <CreditCard className="text-muted-foreground size-4" />
+                            <div>
+                                <p className="font-medium">
+                                    {t('Plan and billing')}
+                                </p>
+                                <p className="text-muted-foreground text-sm">
+                                    {t(
+                                        'See your plan, what you use of it, and your invoices.',
+                                    )}
+                                </p>
+                            </div>
+                        </div>
+                        <Button variant="outline" asChild>
+                            <Link href={showBilling(organization.slug)}>
+                                {t('Open billing')}
+                            </Link>
+                        </Button>
+                    </div>
+                ) : null}
 
                 <div className="space-y-6 border-t pt-8 first:border-0 first:pt-0">
                     {permissions.canUpdateOrganization ? (
@@ -361,13 +428,25 @@ export default function OrganizationEdit({
                         />
 
                         {permissions.canCreateInvitation ? (
-                            <Button
-                                variant="outline"
-                                data-test="invite-member-button"
-                                onClick={() => setInviteDialogOpen(true)}
-                            >
-                                <UserPlus /> {t('Invite member')}
-                            </Button>
+                            memberLimit ? (
+                                <PlanLimitMessage
+                                    limit="members"
+                                    message={memberLimit}
+                                    organizationSlug={
+                                        canViewBilling
+                                            ? organization.slug
+                                            : null
+                                    }
+                                />
+                            ) : (
+                                <Button
+                                    variant="outline"
+                                    data-test="invite-member-button"
+                                    onClick={() => setInviteDialogOpen(true)}
+                                >
+                                    <UserPlus /> {t('Invite member')}
+                                </Button>
+                            )
                         ) : null}
                     </div>
 
@@ -555,7 +634,10 @@ export default function OrganizationEdit({
                                     </div>
 
                                     <div className="flex items-center gap-2">
-                                        {permissions.canCreateInvitation ? (
+                                        {permissions.canCreateInvitation &&
+                                        !(
+                                            invitation.is_expired && memberLimit
+                                        ) ? (
                                             <Button
                                                 variant={
                                                     invitation.is_expired

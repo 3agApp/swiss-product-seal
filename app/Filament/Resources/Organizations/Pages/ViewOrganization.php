@@ -14,6 +14,9 @@ class ViewOrganization extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            OrganizationActions::approve(),
+            OrganizationActions::requestDocuments(),
+            OrganizationActions::reject(),
             EditAction::make(),
             OrganizationActions::delete(),
         ];

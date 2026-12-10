@@ -3,6 +3,7 @@
 use App\Enums\Country;
 use App\Enums\OrganizationRole;
 use App\Models\Organization;
+use App\Models\Plan;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\SupplierConnection;
@@ -794,4 +795,18 @@ test('a product saved without the webshop flag keeps the one it had', function (
         ->assertSessionHasNoErrors();
 
     expect($product->fresh()->is_active)->toBeFalse();
+});
+
+test('no product can be created past the plan\'s limit', function () {
+    [$user, $organization, $connection] = distributorWithSupplier();
+    $organization->update(['billing_exempt' => false]);
+    subscribeTo($organization, Plan::factory()->create(['max_products' => 1]));
+    Product::factory()->for($organization)->create();
+
+    $this
+        ->actingAs($user)
+        ->post(route('products.store', ['current_organization' => $organization->slug]), productPayload($connection))
+        ->assertForbidden();
+
+    expect($organization->products()->count())->toBe(1);
 });
