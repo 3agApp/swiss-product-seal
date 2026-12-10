@@ -265,9 +265,14 @@ enum Country: string
      */
     public function label(): string
     {
-        $label = Locale::getDisplayRegion('-'.$this->value, app()->getLocale());
+        /**
+         * The intl extension answers false when it has no name, while the
+         * polyfill Cashier brings in is typed as always a string; empty
+         * covers both.
+         */
+        $label = Locale::getDisplayRegion('-'.$this->value, app()->getLocale()) ?: '';
 
-        return is_string($label) && $label !== '' && $label !== $this->value ? $label : $this->name;
+        return $label !== '' && $label !== $this->value ? $label : $this->name;
     }
 
     /**
