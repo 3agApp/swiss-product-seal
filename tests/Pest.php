@@ -18,6 +18,8 @@ use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Laravel\Cashier\Subscription;
 use Pest\Browser\Api\AwaitableWebpage;
+use Stripe\ApiRequestor;
+use Stripe\HttpClient\ClientInterface;
 use Tests\Browser\Support\BufferStreamedResponses;
 use Tests\Browser\Support\IgnoreResizeObserverLoopNotices;
 use Tests\TestCase;
@@ -35,6 +37,7 @@ use Tests\TestCase;
 
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
+    ->afterEach(fn () => ApiRequestor::setHttpClient(null))
     ->in('Feature', 'Browser');
 
 /**
@@ -158,6 +161,41 @@ function familyTemplate(Organization $organization, string $family = 'Toy', stri
 function carriedBrand(SupplierConnection $connection, string $name = 'Alpro'): Brand
 {
     return $connection->brands()->firstOrCreate(['name' => $name]);
+}
+
+/**
+ * Answer Stripe API calls without Stripe, recording each one.
+ *
+ * The answer comes from $respond, given the method and path; the client is
+ * returned so a test can read what was sent from its `requests`. Every test
+ * puts the real client back afterwards.
+ *
+ * @param  Closure(string, string): array<string, mixed>  $respond
+ * @return object{requests: list<array{method: string, path: string, params: array<string, mixed>}>}
+ */
+function fakeStripe(Closure $respond): object
+{
+    config(['cashier.secret' => 'sk_test_fake']);
+
+    $client = new class($respond) implements ClientInterface
+    {
+        /** @var list<array{method: string, path: string, params: array<string, mixed>}> */
+        public array $requests = [];
+
+        public function __construct(private Closure $respond) {}
+
+        public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
+        {
+            $path = (string) parse_url($absUrl, PHP_URL_PATH);
+            $this->requests[] = ['method' => strtoupper($method), 'path' => $path, 'params' => $params];
+
+            return [json_encode(($this->respond)(strtoupper($method), $path)), 200, []];
+        }
+    };
+
+    ApiRequestor::setHttpClient($client);
+
+    return $client;
 }
 
 /**

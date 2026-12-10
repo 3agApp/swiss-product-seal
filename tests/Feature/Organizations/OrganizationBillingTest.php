@@ -13,9 +13,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
-use Stripe\ApiRequestor;
 use Stripe\Exception\InvalidRequestException;
-use Stripe\HttpClient\ClientInterface;
 
 beforeEach(function () {
     Notification::fake();
@@ -334,47 +332,48 @@ test('the owner is told when Stripe cannot open the payment page', function () {
 });
 
 test('opening a payment page closes the ones opened before, so only one can be paid', function () {
-    config(['cashier.secret' => 'sk_test_fake']);
-
     [, $organization] = billableDistributor(attributes: ['stripe_id' => 'cus_test123']);
     $plan = Plan::factory()->create();
 
-    $stripe = new class implements ClientInterface
-    {
-        /** @var list<string> */
-        public array $requests = [];
+    $stripe = fakeStripe(fn (string $method, string $path): array => match (true) {
+        str_starts_with($path, '/v1/customers/') => ['id' => 'cus_test123', 'object' => 'customer'],
+        $method === 'GET' && $path === '/v1/checkout/sessions' => [
+            'object' => 'list',
+            'url' => '/v1/checkout/sessions',
+            'has_more' => false,
+            'data' => [['id' => 'cs_old', 'object' => 'checkout.session']],
+        ],
+        str_ends_with($path, '/expire') => ['id' => 'cs_old', 'object' => 'checkout.session', 'status' => 'expired'],
+        default => ['id' => 'cs_new', 'object' => 'checkout.session', 'url' => 'https://checkout.stripe.com/c/pay/cs_new'],
+    });
 
-        public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
-        {
-            $path = (string) parse_url($absUrl, PHP_URL_PATH);
-            $this->requests[] = strtoupper($method).' '.$path;
+    $url = app(StartPlanCheckout::class)->handle($organization, $plan, 'monthly', 'https://example.test/billing');
 
-            $body = match (true) {
-                str_starts_with($path, '/v1/customers/') => ['id' => 'cus_test123', 'object' => 'customer'],
-                $method === 'get' && $path === '/v1/checkout/sessions' => [
-                    'object' => 'list',
-                    'url' => '/v1/checkout/sessions',
-                    'has_more' => false,
-                    'data' => [['id' => 'cs_old', 'object' => 'checkout.session']],
-                ],
-                str_ends_with($path, '/expire') => ['id' => 'cs_old', 'object' => 'checkout.session', 'status' => 'expired'],
-                default => ['id' => 'cs_new', 'object' => 'checkout.session', 'url' => 'https://checkout.stripe.com/c/pay/cs_new'],
-            };
-
-            return [json_encode($body), 200, []];
-        }
-    };
-
-    ApiRequestor::setHttpClient($stripe);
-
-    try {
-        $url = app(StartPlanCheckout::class)->handle($organization, $plan, 'monthly', 'https://example.test/billing');
-    } finally {
-        ApiRequestor::setHttpClient(null);
-    }
+    $requests = array_map(fn (array $request): string => $request['method'].' '.$request['path'], $stripe->requests);
 
     expect($url)->toBe('https://checkout.stripe.com/c/pay/cs_new')
-        ->and($stripe->requests)->toContain('POST /v1/checkout/sessions/cs_old/expire')
-        ->and(array_search('POST /v1/checkout/sessions/cs_old/expire', $stripe->requests))
-        ->toBeLessThan(array_search('POST /v1/checkout/sessions', $stripe->requests));
+        ->and($requests)->toContain('POST /v1/checkout/sessions/cs_old/expire')
+        ->and(array_search('POST /v1/checkout/sessions/cs_old/expire', $requests))
+        ->toBeLessThan(array_search('POST /v1/checkout/sessions', $requests));
+});
+
+test('the billing portal opens with the configuration made for this app', function () {
+    config(['billing.portal_configuration' => 'bpc_swiss_product_seal']);
+
+    [$owner, $organization] = billableDistributor(attributes: ['stripe_id' => 'cus_test123']);
+
+    $stripe = fakeStripe(fn (): array => [
+        'id' => 'bps_1',
+        'object' => 'billing_portal.session',
+        'url' => 'https://billing.stripe.com/p/session/test',
+    ]);
+
+    $this->actingAs($owner)
+        ->get(route('organizations.billing.portal', $organization))
+        ->assertRedirect('https://billing.stripe.com/p/session/test');
+
+    expect($stripe->requests[0]['params'])->toMatchArray([
+        'customer' => 'cus_test123',
+        'configuration' => 'bpc_swiss_product_seal',
+    ]);
 });
