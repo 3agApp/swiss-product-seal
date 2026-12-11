@@ -137,12 +137,20 @@ task('queue:restart', function () {
 // The keys Passport signs MCP clients' access tokens with. Made once and kept
 // in the shared storage directory: making new ones would sign every
 // connected AI client out.
+//
+// The deploy user makes them, but PHP-FPM reads them as the web user, and
+// Passport refuses a key anyone else can read. So they belong to the web
+// user's group at 640, a mode Passport accepts, set on every deploy.
 task('passport:keys', function () {
+    $keys = '{{deploy_path}}/shared/storage/oauth-private.key {{deploy_path}}/shared/storage/oauth-public.key';
+
     if (test('[ ! -f {{deploy_path}}/shared/storage/oauth-private.key ]')) {
         writeln('🔑 Generating Passport keys...');
         run('cd {{release_path}} && php artisan passport:keys --no-interaction');
     }
-})->desc('Generate Passport keys on first deploy');
+
+    run("chgrp {{http_user}} {$keys} && chmod 640 {$keys}");
+})->desc('Generate Passport keys on first deploy and let the web user read them');
 
 /*
 |--------------------------------------------------------------------------
