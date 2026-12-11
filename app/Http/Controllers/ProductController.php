@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Actions\Products\AnalyzeProductDocument;
 use App\Actions\Products\AssessProductDocuments;
 use App\Actions\Products\ReviewProduct;
-use App\Actions\Products\SaveProductTranslations;
+use App\Actions\Products\SaveProductChanges;
 use App\Data\ProductAssessmentView;
 use App\Data\ProductDocumentAnalysisView;
 use App\Data\ProductFilters;
@@ -27,7 +27,6 @@ use App\Models\ProductEvent;
 use App\Models\ProductTemplate;
 use App\Models\ProductTranslation;
 use App\Models\SupplierConnection;
-use App\Support\ProductChanges;
 use App\Support\ProductQueue;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -284,28 +283,11 @@ class ProductController extends Controller
     /**
      * Update the specified product.
      */
-    public function update(SaveProductRequest $request, Organization $currentOrganization, Product $product, SaveProductTranslations $saveTranslations): RedirectResponse
+    public function update(SaveProductRequest $request, Organization $currentOrganization, Product $product, SaveProductChanges $saveChanges): RedirectResponse
     {
         Gate::authorize('update', $product);
 
-        $product->update($request->safe()->except('translations'));
-
-        /**
-         * Read after the save, so what is recorded is what was written
-         * rather than what was submitted: a form sent back untouched is not
-         * a change and does not belong in the history -- nor does it
-         * withdraw a product that is under review.
-         */
-        $changes = [
-            ...ProductChanges::of($product),
-            ...$saveTranslations->handle($product, $request->validated('translations', [])),
-        ];
-
-        if ($changes !== []) {
-            $product->recordEvent(ProductEventType::Updated, $request->user(), $currentOrganization, changes: $changes);
-
-            $this->review->withdrawAfterEdit($product, $request->user(), $currentOrganization);
-        }
+        $saveChanges->handle($product, $request->validated(), $request->user(), $currentOrganization);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Product updated.')]);
 

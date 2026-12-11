@@ -4,18 +4,22 @@ use App\Actions\Products\FileProductDocuments;
 use App\Enums\OrganizationRole;
 use App\Enums\ProductDocumentType;
 use App\Enums\ProductEventType;
+use App\Enums\TranslationSource;
 use App\Mcp\Servers\DocumentsServer;
 use App\Mcp\Tools\CreateDocumentUploadLinks;
+use App\Mcp\Tools\GetProductDetails;
 use App\Mcp\Tools\ListBrands;
 use App\Mcp\Tools\ListOrganizations;
 use App\Mcp\Tools\ListProductDocuments;
 use App\Mcp\Tools\ListProducts;
 use App\Mcp\Tools\ShareDocument;
+use App\Mcp\Tools\UpdateProducts;
 use App\Models\Brand;
 use App\Models\DocumentUpload;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductDocument;
+use App\Models\ProductTranslation;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -332,4 +336,118 @@ test('a document taken off the product it was uploaded to can be shared back to 
         ]);
 
     expect($first->documents()->whereKey($document->id)->exists())->toBeTrue();
+});
+
+test('a product\'s details are read with the brands and templates it may be given', function () {
+    [$user, $organization, $toys, $first] = distributorWithBrands();
+    [, $stranger] = newOrganizationMember();
+    $theirs = Product::factory()->for($stranger)->create();
+
+    DocumentsServer::actingAs($user)
+        ->tool(GetProductDetails::class, ['organization' => $organization->slug, 'product_ids' => [$first->id, $theirs->id]])
+        ->assertOk()
+        ->assertStructuredContent(fn (AssertableJson $json) => $json
+            ->has('products', 1)
+            ->where('products.0.id', $first->id)
+            ->where('products.0.can_edit', true)
+            ->where('products.0.details.name', 'Building Set')
+            ->where('products.0.details.brand_id', $toys->id)
+            ->where('products.0.brand_options', fn ($brands) => collect($brands)->pluck('name')->sort()->values()->all() === ['Nordwind Garden', 'Nordwind Toys'])
+            ->where('products.0.category_options', fn ($categories) => collect($categories)->pluck('templates')->flatten(1)->pluck('id')->contains($first->product_template_id))
+            ->etc());
+});
+
+test('a brand\'s products are changed in one call, keeping what was not mentioned', function () {
+    [$user, $organization, , $first, $second, $other] = distributorWithBrands();
+    $first->update(['text_locale' => 'de', 'ean' => '7612345678900', 'warning_text' => 'Alt']);
+    $second->update(['text_locale' => 'de', 'warning_text' => 'Alt']);
+    ProductTranslation::factory()->for($first)->create([
+        'locale' => 'fr',
+        'safety_notice' => 'Notice existante',
+        'warning_text' => 'Ancien avertissement',
+    ]);
+
+    DocumentsServer::actingAs($user)
+        ->tool(UpdateProducts::class, [
+            'organization' => $organization->slug,
+            'products' => [
+                [
+                    'product_id' => $first->id,
+                    'changes' => ['warning_text' => 'Nicht für Kinder unter 3 Jahren.'],
+                    'translations' => ['fr' => ['warning_text' => 'Ne convient pas aux enfants de moins de 3 ans.']],
+                ],
+                ['product_id' => $second->id, 'changes' => ['warning_text' => 'Nicht für Kinder unter 3 Jahren.', 'customs_tariff_number' => '9503.00.75']],
+            ],
+        ])
+        ->assertOk()
+        ->assertStructuredContent(fn (AssertableJson $json) => $json
+            ->has('updated', 2)
+            ->where('unchanged', [])
+            ->etc());
+
+    $first->refresh()->load('translations');
+    $french = $first->translations->sole();
+
+    expect($first->warning_text)->toBe('Nicht für Kinder unter 3 Jahren.')
+        ->and($first->ean)->toBe('7612345678900')
+        ->and($first->name)->toBe('Building Set')
+        ->and($french->warning_text)->toBe('Ne convient pas aux enfants de moins de 3 ans.')
+        ->and($french->safety_notice)->toBe('Notice existante')
+        ->and($french->source)->toBe(TranslationSource::Ai)
+        ->and($second->fresh()->customs_tariff_number)->toBe('95030075')
+        ->and($other->fresh()->warning_text)->not->toBe('Nicht für Kinder unter 3 Jahren.')
+        ->and($first->events()->where('type', ProductEventType::Updated)->sole()->user_id)->toBe($user->id);
+});
+
+test('when one product\'s change is refused, none is made', function () {
+    [$user, $organization, , $first, $second] = distributorWithBrands();
+
+    DocumentsServer::actingAs($user)
+        ->tool(UpdateProducts::class, [
+            'organization' => $organization->slug,
+            'products' => [
+                ['product_id' => $first->id, 'changes' => ['age_grading' => '3+']],
+                ['product_id' => $second->id, 'changes' => ['ean' => '123']],
+            ],
+        ])
+        ->assertHasErrors(["Product {$second->id}: The EAN/barcode must be 8, 12, 13, or 14 digits."]);
+
+    expect($first->fresh()->age_grading)->not->toBe('3+')
+        ->and($first->events()->where('type', ProductEventType::Updated)->exists())->toBeFalse();
+});
+
+test('a change already in place is reported as unchanged and leaves no history', function () {
+    [$user, $organization, , $first] = distributorWithBrands();
+
+    DocumentsServer::actingAs($user)
+        ->tool(UpdateProducts::class, [
+            'organization' => $organization->slug,
+            'products' => [['product_id' => $first->id, 'changes' => ['name' => 'Building Set']]],
+        ])
+        ->assertOk()
+        ->assertStructuredContent(['updated' => [], 'unchanged' => [$first->id]]);
+
+    expect($first->events()->where('type', ProductEventType::Updated)->exists())->toBeFalse();
+});
+
+test('products cannot be changed without the right, nor moved to another supplier', function () {
+    [$member, $organization, , $first] = distributorWithBrands(OrganizationRole::Member);
+
+    DocumentsServer::actingAs($member)
+        ->tool(UpdateProducts::class, [
+            'organization' => $organization->slug,
+            'products' => [['product_id' => $first->id, 'changes' => ['name' => 'Renamed']]],
+        ])
+        ->assertHasErrors(["You may not change these products: {$first->id}."]);
+
+    [$owner, $own, , $mine] = distributorWithBrands();
+
+    DocumentsServer::actingAs($owner)
+        ->tool(UpdateProducts::class, [
+            'organization' => $own->slug,
+            'products' => [['product_id' => $mine->id, 'changes' => ['supplier_connection_id' => 999]]],
+        ])
+        ->assertHasErrors(['Only these fields can be changed:']);
+
+    expect($first->fresh()->name)->toBe('Building Set');
 });
