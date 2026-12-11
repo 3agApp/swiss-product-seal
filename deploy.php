@@ -154,7 +154,7 @@ before('deploy', 'build:assets');
 
 after('deploy:vendors', 'upload:assets');
 
-after('deploy:shared', 'passport:keys');
+after('deploy:vendors', 'passport:keys');
 
 after('deploy:symlink', 'queue:restart');
 
