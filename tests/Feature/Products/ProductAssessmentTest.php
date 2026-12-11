@@ -220,8 +220,6 @@ test('scans too heavy to send together as stored are sent as lighter copies', fu
 
     expect($scans->sum('size'))->toBeGreaterThan(AssessProductDocuments::SIZE_BUDGET);
 
-    $scratchFoldersBefore = glob(sys_get_temp_dir().'/ai-papers-*');
-
     DocumentAssessmentAgent::fake([assessmentAnswer()])->preventStrayPrompts();
 
     $this->actingAs($user);
@@ -233,11 +231,24 @@ test('scans too heavy to send together as stored are sent as lighter copies', fu
     expect(array_column($assessment->documents, 'name'))->toBe(['EN71-1-report.pdf', 'EN71-3-report.pdf'])
         ->and($assessment->skipped_documents)->toBe([]);
 
-    DocumentAssessmentAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 2
-        && $prompt->attachments->every(fn (Document $attachment): bool => $attachment instanceof LocalDocument));
+    $copies = [];
 
-    /** The copies went in the run's scratch folder, which it cleared after. */
-    expect(glob(sys_get_temp_dir().'/ai-papers-*'))->toBe($scratchFoldersBefore);
+    DocumentAssessmentAgent::assertPrompted(function (AgentPrompt $prompt) use (&$copies): bool {
+        $copies = $prompt->attachments->map(fn (Document $attachment): ?string => $attachment instanceof LocalDocument ? $attachment->path : null)->all();
+
+        return count($copies) === 2 && ! in_array(null, $copies, true);
+    });
+
+    /**
+     * The copies went in the run's scratch folder, which it cleared after.
+     * Only this run's folder is checked: other test processes running at the
+     * same time make their own.
+     */
+    $scratchFolder = dirname($copies[0]);
+
+    expect($scratchFolder)->toStartWith(sys_get_temp_dir().'/ai-papers-')
+        ->and(dirname($copies[1]))->toBe($scratchFolder)
+        ->and($scratchFolder)->not->toBeDirectory();
 });
 
 /**
