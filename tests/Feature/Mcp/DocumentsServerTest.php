@@ -19,6 +19,7 @@ use App\Models\DocumentUpload;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductDocument;
+use App\Models\ProductFamily;
 use App\Models\ProductTranslation;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -450,4 +451,40 @@ test('products cannot be changed without the right, nor moved to another supplie
         ->assertHasErrors(['Only these fields can be changed:']);
 
     expect($first->fresh()->name)->toBe('Building Set');
+});
+
+test('one call cannot give two versions of a product the same name', function () {
+    [$user, $organization] = newOrganizationMember();
+    $family = ProductFamily::factory()->for($organization)->create();
+    $blue = Product::factory()->for($organization)->create(['product_family_id' => $family->id, 'version_label' => 'Blue']);
+    $red = Product::factory()->for($organization)->create(['product_family_id' => $family->id, 'version_label' => 'Red']);
+
+    DocumentsServer::actingAs($user)
+        ->tool(UpdateProducts::class, [
+            'organization' => $organization->slug,
+            'products' => [
+                ['product_id' => $blue->id, 'changes' => ['version_label' => 'Green']],
+                ['product_id' => $red->id, 'changes' => ['version_label' => ' green ']],
+            ],
+        ])
+        ->assertHasErrors(["Product {$red->id}: product {$blue->id} is a version of the same product and would have this name too."]);
+
+    expect($blue->fresh()->version_label)->toBe('Blue')
+        ->and($red->fresh()->version_label)->toBe('Red');
+});
+
+test('a blank or padded value is saved the way the product page saves it', function () {
+    [$user, $organization, , $first] = distributorWithBrands();
+    $first->update(['warning_text' => null]);
+
+    DocumentsServer::actingAs($user)
+        ->tool(UpdateProducts::class, [
+            'organization' => $organization->slug,
+            'products' => [['product_id' => $first->id, 'changes' => ['warning_text' => '  ', 'age_grading' => ' 3+ ']]],
+        ])
+        ->assertOk()
+        ->assertStructuredContent(['updated' => [['product_id' => $first->id, 'changed' => ['age_grading']]], 'unchanged' => []]);
+
+    expect($first->fresh()->warning_text)->toBeNull()
+        ->and($first->fresh()->age_grading)->toBe('3+');
 });

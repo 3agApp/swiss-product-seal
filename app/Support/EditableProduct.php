@@ -81,6 +81,29 @@ class EditableProduct
     }
 
     /**
+     * Trim the text values and read a blank one as empty, as the web
+     * forms' middleware does for every submission.
+     *
+     * Without it, a blank sent for a field that was empty would be written
+     * as a change -- into the history, and withdrawing a product from review.
+     *
+     * @param  array<string, mixed>  $changes
+     * @return array<string, mixed>
+     */
+    public static function normalize(array $changes): array
+    {
+        return array_map(function (mixed $value): mixed {
+            if (! is_string($value)) {
+                return $value;
+            }
+
+            $value = trim($value);
+
+            return $value === '' ? null : $value;
+        }, $changes);
+    }
+
+    /**
      * Lay the changes over the product's details and validate the result
      * the way the edit page is validated.
      *
@@ -93,7 +116,7 @@ class EditableProduct
      */
     public static function validate(Product $product, Organization $organization, User $user, array $changes, array $translations, string $translationSource): array
     {
-        $payload = [...self::values($product), ...$changes];
+        $payload = [...self::values($product), ...self::normalize($changes)];
 
         if ($organization->isDistributor()) {
             $payload['supplier_connection_id'] = $product->supplier_connection_id;

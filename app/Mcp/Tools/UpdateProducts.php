@@ -10,7 +10,9 @@ use App\Models\Product;
 use App\Models\User;
 use App\Support\EditableProduct;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\JsonSchema\Types\Type;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -96,6 +98,10 @@ class UpdateProducts extends Tool
             }
         }
 
+        if ($errors === []) {
+            $errors = $this->clashingVersionNames($entries, $products, $validated);
+        }
+
         if ($errors !== []) {
             throw ValidationException::withMessages($errors);
         }
@@ -117,6 +123,44 @@ class UpdateProducts extends Tool
             'updated' => $updated,
             'unchanged' => $unchanged,
         ]);
+    }
+
+    /**
+     * Refuse two versions of one product named the same by this call.
+     *
+     * Each product was checked against its versions as they stand, which
+     * cannot see the name another entry of the same call gives a version.
+     *
+     * @param  list<array{product_id: int, changes?: array<string, mixed>|null, translations?: array<string, array<string, string|null>>|null}>  $entries
+     * @param  Collection<int, Product>  $products
+     * @param  array<int, array<string, mixed>>  $validated
+     * @return array<string, list<string>>
+     */
+    protected function clashingVersionNames(array $entries, Collection $products, array $validated): array
+    {
+        $errors = [];
+        $taken = [];
+
+        foreach ($entries as $index => $entry) {
+            $product = $products[(int) $entry['product_id']];
+            $label = $validated[$product->id]['version_label'] ?? $product->version_label;
+
+            if ($product->product_family_id === null || ! filled($label)) {
+                continue;
+            }
+
+            $key = $product->product_family_id.'|'.Str::lower(trim((string) $label));
+
+            if (isset($taken[$key])) {
+                $errors["products.{$index}.changes.version_label"][] = "Product {$product->id}: product {$taken[$key]} is a version of the same product and would have this name too.";
+
+                continue;
+            }
+
+            $taken[$key] = $product->id;
+        }
+
+        return $errors;
     }
 
     /**
