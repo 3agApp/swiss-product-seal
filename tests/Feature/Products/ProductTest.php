@@ -12,20 +12,6 @@ use Illuminate\Database\QueryException;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
- * Create a distributor owner together with a supplier they can assign
- * products to. A supplier is required on every product, so every write test
- * needs one.
- *
- * @return array{0: User, 1: Organization, 2: SupplierConnection}
- */
-function distributorWithSupplier(OrganizationRole $role = OrganizationRole::Owner): array
-{
-    [$user, $organization] = newOrganizationMember($role);
-
-    return [$user, $organization, newSupplierConnection($organization)];
-}
-
-/**
  * @param  array<string, mixed>  $overrides
  * @return array<string, mixed>
  */

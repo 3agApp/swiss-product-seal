@@ -105,6 +105,20 @@ function newSupplierMember(OrganizationRole $role = OrganizationRole::Owner): ar
 }
 
 /**
+ * Create a distributor owner together with a supplier they can assign
+ * products to. A supplier is required on every product, so every write test
+ * needs one.
+ *
+ * @return array{0: User, 1: Organization, 2: SupplierConnection}
+ */
+function distributorWithSupplier(OrganizationRole $role = OrganizationRole::Owner): array
+{
+    [$user, $organization] = newOrganizationMember($role);
+
+    return [$user, $organization, newSupplierConnection($organization)];
+}
+
+/**
  * Create a connection from the given distributor.
  *
  * Passing a supplier organization creates a connection that has already been
