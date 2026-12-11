@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Products\FileProductDocuments;
 use App\Enums\OrganizationRole;
 use App\Enums\ProductDocumentType;
 use App\Enums\ProductEventType;
@@ -206,6 +207,23 @@ test('a refused file leaves the link open, and a link that has run out takes not
     expect(ProductDocument::count())->toBe(1);
 });
 
+test('a link stays open when filing the file fails, so it can be sent again', function () {
+    [$user, $organization, , $first] = distributorWithBrands();
+
+    [, $token] = DocumentUpload::open($user, $organization, [$first->id], ProductDocumentType::TestReport, null, 'report.pdf');
+
+    $this->mock(FileProductDocuments::class)
+        ->shouldReceive('handle')
+        ->andThrow(new RuntimeException('The uploaded file could not be written.'));
+
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $this->post("/mcp/uploads/{$token}", ['file' => UploadedFile::fake()->create('report.pdf', 100, 'application/pdf')]))
+        ->toThrow(RuntimeException::class);
+
+    expect(DocumentUpload::findOpen($token))->not->toBeNull();
+});
+
 test('a link stops working for someone who lost the right to change the products', function () {
     [$user, $organization, , $first] = distributorWithBrands(OrganizationRole::Admin);
 
@@ -291,4 +309,27 @@ test('an AI client can find the sign-in, register itself and be shown the consen
         ]))
         ->assertOk()
         ->assertSee('Claude');
+});
+
+test('a document taken off the product it was uploaded to can be shared back to it', function () {
+    [$user, $organization, , $first, $second] = distributorWithBrands();
+
+    $document = ProductDocument::factory()->for($first)->create();
+    $second->documents()->attach($document);
+    $first->documents()->detach($document);
+
+    DocumentsServer::actingAs($user)
+        ->tool(ShareDocument::class, [
+            'organization' => $organization->slug,
+            'document_id' => $document->id,
+            'product_ids' => [$first->id],
+        ])
+        ->assertOk()
+        ->assertStructuredContent([
+            'document_id' => $document->id,
+            'filed_against' => [$first->id],
+            'already_had_it' => [],
+        ]);
+
+    expect($first->documents()->whereKey($document->id)->exists())->toBeTrue();
 });

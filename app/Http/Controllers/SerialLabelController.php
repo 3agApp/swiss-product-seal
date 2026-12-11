@@ -64,16 +64,25 @@ class SerialLabelController extends Controller
 
         $quantity = (int) $validated['quantity'];
 
-        $this->ensurePlanAllows($product, $quantity);
+        /**
+         * The allowance is checked and spent under a lock on the
+         * organization, so two runs issued at once are counted one after
+         * the other rather than both against the same remainder.
+         */
+        DB::transaction(function () use ($product, $quantity, $validated, $request, $currentOrganization): void {
+            Organization::query()->whereKey($product->organization_id)->lockForUpdate()->first();
 
-        LabelBatch::issue(
-            $product,
-            $quantity,
-            $validated['issued_for'],
-            $validated['note'] ?? null,
-            $request->user(),
-            $currentOrganization,
-        );
+            $this->ensurePlanAllows($product, $quantity);
+
+            LabelBatch::issue(
+                $product,
+                $quantity,
+                $validated['issued_for'],
+                $validated['note'] ?? null,
+                $request->user(),
+                $currentOrganization,
+            );
+        });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Labels issued. Download them below.')]);
 

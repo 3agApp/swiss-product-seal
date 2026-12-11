@@ -104,7 +104,11 @@ class DocumentUploadController extends Controller
                 $organization,
             );
         } catch (Throwable $exception) {
-            $upload->forceFill(['used_at' => null])->save();
+            /**
+             * Nothing was filed, so the link is handed back for another try.
+             * By query, as the claim was: the model never saw used_at set.
+             */
+            DocumentUpload::query()->whereKey($upload->id)->update(['used_at' => null]);
 
             throw $exception;
         }

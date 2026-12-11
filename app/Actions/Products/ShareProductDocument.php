@@ -32,7 +32,7 @@ class ShareProductDocument
      */
     public function handle(ProductDocument $document, iterable $products, User $user, Organization $organization): array
     {
-        $holding = $document->products()->pluck('products.id')->push($document->product_id)->all();
+        $holding = $document->products()->pluck('products.id')->all();
 
         $targets = collect($products)
             ->reject(fn (Product $product): bool => in_array($product->id, $holding, true))
