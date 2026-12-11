@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property int|null $yearly_price
  * @property int|null $max_products
  * @property int|null $max_members
+ * @property int|null $max_serial_labels_per_month
  * @property bool $is_active
  * @property int $sort_order
  * @property CarbonImmutable|null $created_at
@@ -34,7 +35,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable([
     'name', 'slug', 'description',
     'stripe_monthly_price_id', 'stripe_yearly_price_id', 'monthly_price', 'yearly_price',
-    'max_products', 'max_members', 'is_active', 'sort_order',
+    'max_products', 'max_members', 'max_serial_labels_per_month', 'is_active', 'sort_order',
 ])]
 class Plan extends Model
 {
@@ -53,6 +54,7 @@ class Plan extends Model
             'yearly_price' => 'integer',
             'max_products' => 'integer',
             'max_members' => 'integer',
+            'max_serial_labels_per_month' => 'integer',
             'is_active' => 'boolean',
             'sort_order' => 'integer',
         ];

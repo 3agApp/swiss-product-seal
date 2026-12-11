@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Products\FileProductDocuments;
 use App\Actions\Products\GuessDocumentKinds;
 use App\Actions\Products\ReviewProduct;
 use App\Enums\ProductEventType;
@@ -10,20 +11,14 @@ use App\Http\Requests\Products\SuggestProductDocumentKindsRequest;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductDocument;
-use App\Support\HeicImage;
 use App\Support\SharedDocument;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Inertia\Inertia;
-use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use Throwable;
 
 /**
  * The papers filed against a product: test reports, declarations of
@@ -36,7 +31,7 @@ use Throwable;
  */
 class ProductDocumentController extends Controller
 {
-    public function __construct(protected ReviewProduct $review, protected HeicImage $heic)
+    public function __construct(protected ReviewProduct $review, protected FileProductDocuments $fileDocuments)
     {
         //
     }
@@ -64,69 +59,17 @@ class ProductDocumentController extends Controller
             Gate::authorize('update', $version);
         }
 
-        $rows = [];
-
-        try {
-            foreach ($request->documents() as $document) {
-                $file = $document['file'];
-
-                $rows[] = [
-                    'product_id' => $product->id,
-                    'type' => $document['type'],
-                    'title' => $document['title'],
-                    'uploaded_by' => $request->user()->id,
-                    ...$this->storeFile($file, $product),
-                ];
-            }
-
-            DB::transaction(function () use ($product, $alsoFor, $rows, $request, $currentOrganization) {
-                $documents = $product->documents()->createMany($rows);
-
-                foreach ($alsoFor as $version) {
-                    $version->documents()->attach(array_map(fn (ProductDocument $document): int => $document->id, $documents));
-                }
-
-                /**
-                 * One line of history per paper rather than one for the
-                 * batch: they are filed together but they are read one at a
-                 * time, and "who filed this certificate" is the question
-                 * the history gets asked.
-                 */
-                foreach ([$product, ...$alsoFor] as $version) {
-                    foreach ($rows as $row) {
-                        $version->recordEvent(
-                            ProductEventType::DocumentUploaded,
-                            $request->user(),
-                            $currentOrganization,
-                            changes: ['document' => ['from' => null, 'to' => $row['name']]],
-                        );
-                    }
-                }
-            });
-        } catch (Throwable $exception) {
-            /**
-             * The bytes are written before the rows and cannot be rolled
-             * back with them, so they are taken back by hand. Without this a
-             * failed batch would leave files on the disk that nothing points
-             * at and nothing will ever clean up.
-             */
-            Storage::disk(ProductDocument::DISK)->delete(array_column($rows, 'path'));
-
-            throw $exception;
-        }
-
-        /**
-         * Filing a paper is filling the product in, so it withdraws a
-         * product the supplier had already offered up the same way editing
-         * a field does.
-         */
-        foreach ([$product, ...$alsoFor] as $version) {
-            $this->review->withdrawAfterEdit($version, $request->user(), $currentOrganization);
-        }
+        $documents = $this->fileDocuments->handle(
+            $product,
+            $request->documents(),
+            $alsoFor,
+            $request->user(),
+            $currentOrganization,
+        );
 
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => trans_choice('Document uploaded.|:count documents uploaded.', count($rows)),
+            'message' => trans_choice('Document uploaded.|:count documents uploaded.', count($documents)),
         ]);
 
         return $this->backToProduct($currentOrganization, $product);
@@ -277,47 +220,6 @@ class ProductDocumentController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Document deleted.')]);
 
         return $this->backToProduct($currentOrganization, $product);
-    }
-
-    /**
-     * Write an uploaded file to the disk, a HEIC photo as a JPEG.
-     *
-     * The path on disk is named here, never by the uploader. The name they
-     * gave the file is kept in a column and handed back on download, so a
-     * filename is something we show, never something that decides a path.
-     *
-     * @return array{name: string, path: string, mime_type: string, size: int}
-     */
-    protected function storeFile(UploadedFile $file, Product $product): array
-    {
-        if (! $this->heic->isHeic($file)) {
-            $path = $file->store(ProductDocument::directoryFor($product), ProductDocument::DISK);
-
-            if ($path === false) {
-                throw new RuntimeException('The uploaded file could not be written.');
-            }
-
-            return [
-                'name' => $file->getClientOriginalName(),
-                'path' => $path,
-                'mime_type' => $file->getClientMimeType(),
-                'size' => (int) $file->getSize(),
-            ];
-        }
-
-        $jpeg = $this->heic->toJpeg((string) $file->get());
-        $path = ProductDocument::directoryFor($product).'/'.Str::random(40).'.jpg';
-
-        if (! Storage::disk(ProductDocument::DISK)->put($path, $jpeg)) {
-            throw new RuntimeException('The converted photo could not be written.');
-        }
-
-        return [
-            'name' => $this->heic->jpegName($file->getClientOriginalName()),
-            'path' => $path,
-            'mime_type' => 'image/jpeg',
-            'size' => strlen($jpeg),
-        ];
     }
 
     /**

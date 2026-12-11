@@ -1348,5 +1348,20 @@
     "Your organization already has a plan. Change it under Manage billing.": "Votre organisation a déjà un abonnement. Modifiez-le sous « Gérer la facturation ».",
     ":organizationName has no room for more members on its current plan. Ask them to upgrade, then accept again.": ":organizationName n’a plus de place pour de nouveaux membres avec son abonnement actuel. Demandez-lui de passer à un abonnement supérieur, puis acceptez à nouveau.",
     ":used (no plan yet)": ":used (pas encore d’abonnement)",
-    "The payment page could not be opened. Please try again in a moment.": "La page de paiement n’a pas pu être ouverte. Veuillez réessayer dans un instant."
+    "The payment page could not be opened. Please try again in a moment.": "La page de paiement n’a pas pu être ouverte. Veuillez réessayer dans un instant.",
+    "Serialised labels this month": "Étiquettes sérialisées ce mois-ci",
+    "Your plan allows :count serialised label a month. Upgrade your plan to issue more.|Your plan allows :count serialised labels a month. Upgrade your plan to issue more.": "Votre abonnement permet :count étiquette sérialisée par mois. Passez à un abonnement supérieur pour en émettre davantage.|Votre abonnement permet :count étiquettes sérialisées par mois. Passez à un abonnement supérieur pour en émettre davantage.",
+    "Your plan has :count serialised label left this month.|Your plan has :count serialised labels left this month.": "Il vous reste :count étiquette sérialisée ce mois-ci avec votre abonnement.|Il vous reste :count étiquettes sérialisées ce mois-ci avec votre abonnement.",
+    "Unlimited serialised labels": "Étiquettes sérialisées illimitées",
+    ":count serialised label a month|:count serialised labels a month": ":count étiquette sérialisée par mois|:count étiquettes sérialisées par mois",
+    "Authorize Application": "Autoriser l'application",
+    "Authorize MCP": "Autoriser MCP",
+    "Authorize :name": "Autoriser :name",
+    "This application will be able to:": "Cette application pourra :",
+    "See your organizations' products and file documents against them, as you.": "voir les produits de vos organisations et y déposer des documents en votre nom.",
+    "You will be redirected to :uri": "Vous serez redirigé vers :uri",
+    "Logged in as:": "Connecté en tant que :",
+    "Permissions:": "Autorisations :",
+    "Authorize": "Autoriser",
+    "Authorizing...": "Autorisation en cours…"
 }

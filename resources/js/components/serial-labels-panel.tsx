@@ -2,6 +2,7 @@ import { Form, Link, router } from '@inertiajs/react';
 import { Ban, BarChart3, Printer, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import InputError from '@/components/input-error';
+import { PlanLimitNotice } from '@/components/plan-limit-notice';
 import PrintPdfButton from '@/components/print-pdf-button';
 import { Button } from '@/components/ui/button';
 import {
@@ -114,6 +115,8 @@ export default function SerialLabelsPanel({
                             />
                             <InputError message={errors.note} />
                         </div>
+
+                        <PlanLimitNotice limit="serial_labels" />
 
                         <Button
                             type="submit"

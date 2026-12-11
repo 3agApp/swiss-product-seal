@@ -1348,5 +1348,20 @@
     "Your organization already has a plan. Change it under Manage billing.": "Ihre Organisation hat bereits ein Abo. Ändern Sie es unter «Abrechnung verwalten».",
     ":organizationName has no room for more members on its current plan. Ask them to upgrade, then accept again.": ":organizationName hat in seinem aktuellen Abo keinen Platz für weitere Mitglieder. Bitten Sie um ein grösseres Abo und nehmen Sie dann erneut an.",
     ":used (no plan yet)": ":used (noch kein Abo)",
-    "The payment page could not be opened. Please try again in a moment.": "Die Zahlungsseite konnte nicht geöffnet werden. Bitte versuchen Sie es in einem Moment erneut."
+    "The payment page could not be opened. Please try again in a moment.": "Die Zahlungsseite konnte nicht geöffnet werden. Bitte versuchen Sie es in einem Moment erneut.",
+    "Serialised labels this month": "Serialisierte Etiketten diesen Monat",
+    "Your plan allows :count serialised label a month. Upgrade your plan to issue more.|Your plan allows :count serialised labels a month. Upgrade your plan to issue more.": "Ihr Abo erlaubt :count serialisiertes Etikett pro Monat. Wechseln Sie zu einem grösseren Abo, um weitere auszustellen.|Ihr Abo erlaubt :count serialisierte Etiketten pro Monat. Wechseln Sie zu einem grösseren Abo, um weitere auszustellen.",
+    "Your plan has :count serialised label left this month.|Your plan has :count serialised labels left this month.": "Ihr Abo hat diesen Monat noch :count serialisiertes Etikett übrig.|Ihr Abo hat diesen Monat noch :count serialisierte Etiketten übrig.",
+    "Unlimited serialised labels": "Unbegrenzt serialisierte Etiketten",
+    ":count serialised label a month|:count serialised labels a month": ":count serialisiertes Etikett pro Monat|:count serialisierte Etiketten pro Monat",
+    "Authorize Application": "Anwendung autorisieren",
+    "Authorize MCP": "MCP autorisieren",
+    "Authorize :name": ":name autorisieren",
+    "This application will be able to:": "Diese Anwendung kann:",
+    "See your organizations' products and file documents against them, as you.": "die Produkte Ihrer Organisationen sehen und in Ihrem Namen Dokumente dazu ablegen.",
+    "You will be redirected to :uri": "Sie werden zu :uri weitergeleitet",
+    "Logged in as:": "Angemeldet als:",
+    "Permissions:": "Berechtigungen:",
+    "Authorize": "Autorisieren",
+    "Authorizing...": "Wird autorisiert …"
 }

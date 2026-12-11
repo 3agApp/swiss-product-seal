@@ -22,7 +22,7 @@ class SaveProductDocumentRequest extends FormRequest
      *
      * @var array<int, string>
      */
-    protected const array ACCEPTED_KINDS = [
+    public const array ACCEPTED_KINDS = [
         'pdf', 'png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'doc', 'docx', 'xls', 'xlsx',
     ];
 

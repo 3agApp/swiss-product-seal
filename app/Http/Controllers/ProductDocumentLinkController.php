@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Products\ReviewProduct;
+use App\Actions\Products\ShareProductDocument;
 use App\Enums\ProductEventType;
 use App\Http\Requests\Products\LinkProductDocumentRequest;
 use App\Models\Organization;
@@ -25,7 +26,7 @@ use Inertia\Inertia;
  */
 class ProductDocumentLinkController extends Controller
 {
-    public function __construct(protected ReviewProduct $review)
+    public function __construct(protected ReviewProduct $review, protected ShareProductDocument $share)
     {
         //
     }
@@ -44,26 +45,11 @@ class ProductDocumentLinkController extends Controller
             Gate::authorize('update', $target);
         }
 
-        DB::transaction(function () use ($targets, $document, $request, $currentOrganization) {
-            foreach ($targets as $target) {
-                $target->documents()->attach($document->id);
-
-                $target->recordEvent(
-                    ProductEventType::DocumentLinked,
-                    $request->user(),
-                    $currentOrganization,
-                    changes: ['document' => ['from' => null, 'to' => $document->name]],
-                );
-            }
-        });
-
-        foreach ($targets as $target) {
-            $this->review->withdrawAfterEdit($target, $request->user(), $currentOrganization);
-        }
+        $shared = $this->share->handle($document, $targets, $request->user(), $currentOrganization);
 
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => trans_choice('Document shared with 1 more version.|Document shared with :count more versions.', $targets->count()),
+            'message' => trans_choice('Document shared with 1 more version.|Document shared with :count more versions.', count($shared)),
         ]);
 
         return back();

@@ -99,6 +99,13 @@ class PlanForm
                             ->integer()
                             ->minValue(0)
                             ->placeholder('Unlimited'),
+                        TextInput::make('max_serial_labels_per_month')
+                            ->label('Serialised labels a month')
+                            ->helperText('Labels issued in a calendar month, withdrawn ones included.')
+                            ->numeric()
+                            ->integer()
+                            ->minValue(0)
+                            ->placeholder('Unlimited'),
                     ]),
             ]);
     }

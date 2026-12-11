@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Laravel\Cashier\Cashier;
+use Laravel\Passport\Passport;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -32,6 +33,12 @@ class AppServiceProvider extends ServiceProvider
         $this->configureRateLimiting();
 
         /**
+         * The page an AI client sends someone to when it asks to be
+         * connected to the MCP server, where they allow or refuse it.
+         */
+        Passport::authorizationView(fn (array $parameters) => response()->view('mcp.authorize', $parameters));
+
+        /**
          * The organization pays, not the person signed in, so it is the
          * customer Stripe knows and the one its webhooks are matched to.
          */
@@ -49,6 +56,18 @@ class AppServiceProvider extends ServiceProvider
          * spend the whole allowance, and per organization, so a team all
          * uploading at once cannot either.
          */
+        /**
+         * Calls from AI clients connected to the MCP server, per person. A
+         * bulk run of a brand's papers is a few hundred calls, not thousands.
+         */
+        RateLimiter::for('mcp', fn (Request $request): Limit => Limit::perMinute(120)->by('mcp-user:'.$request->user()?->id));
+
+        /**
+         * Files sent to MCP upload links. The link is the only credential, so
+         * the cap is per address.
+         */
+        RateLimiter::for('mcp-uploads', fn (Request $request): Limit => Limit::perMinute(120)->by('mcp-uploads:'.$request->ip()));
+
         RateLimiter::for('ai-suggestions', function (Request $request): array {
             $organization = $request->route('current_organization');
 

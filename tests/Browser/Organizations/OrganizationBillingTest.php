@@ -54,3 +54,30 @@ test('a distributor at its product limit is pointed at the plans instead of a ne
         ->assertSee('Current plan')
         ->assertNoJavaScriptErrors();
 });
+
+test('a distributor issuing more labels than its plan has left is told what is left, then pointed at the plans', function () {
+    [$user, $organization] = newOrganizationMember(organizationAttributes: Organization::factory()->billable()->raw());
+    subscribeTo($organization, Plan::factory()->create(['name' => 'Starter', 'max_serial_labels_per_month' => 10]));
+
+    $product = Product::factory()->for($organization)->create([
+        'supplier_connection_id' => newSupplierConnection($organization)->id,
+    ]);
+
+    $this->actingAs($user);
+
+    $page = visit(route('products.edit', ['current_organization' => $organization->slug, 'product' => $product->id, 'tab' => 'public']));
+
+    $page->assertMissing('@plan-limit-serial_labels')
+        ->fill('@label-issued-for', 'Spielwaren Muster AG')
+        ->fill('@label-quantity', '12')
+        ->click('@label-issue')
+        ->assertSee('Your plan has 10 serialised labels left this month.')
+        ->fill('@label-quantity', '10')
+        ->click('@label-issue')
+        ->assertSee('10 boxes')
+        ->assertSee('Your plan allows 10 serialised labels a month. Upgrade your plan to issue more.')
+        ->click('@plan-limit-serial_labels-upgrade')
+        ->assertSee('Plan and billing')
+        ->assertSeeIn('@billing-usage-serial_labels', '10 of 10')
+        ->assertNoJavaScriptErrors();
+});

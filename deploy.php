@@ -134,6 +134,16 @@ task('queue:restart', function () {
     run('cd {{release_path}} && php artisan queue:restart');
 })->desc('Gracefully restart queue workers');
 
+// The keys Passport signs MCP clients' access tokens with. Made once and kept
+// in the shared storage directory: making new ones would sign every
+// connected AI client out.
+task('passport:keys', function () {
+    if (test('[ ! -f {{deploy_path}}/shared/storage/oauth-private.key ]')) {
+        writeln('🔑 Generating Passport keys...');
+        run('cd {{release_path}} && php artisan passport:keys --no-interaction');
+    }
+})->desc('Generate Passport keys on first deploy');
+
 /*
 |--------------------------------------------------------------------------
 | Hooks
@@ -143,6 +153,8 @@ task('queue:restart', function () {
 before('deploy', 'build:assets');
 
 after('deploy:vendors', 'upload:assets');
+
+after('deploy:shared', 'passport:keys');
 
 after('deploy:symlink', 'queue:restart');
 

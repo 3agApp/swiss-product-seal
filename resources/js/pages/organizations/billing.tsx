@@ -423,6 +423,15 @@ function describeLimit(key: PlanLimitKey, max: number | null): string {
             : tc(':count team member|:count team members', max);
     }
 
+    if (key === 'serial_labels') {
+        return max === null
+            ? t('Unlimited serialised labels')
+            : tc(
+                  ':count serialised label a month|:count serialised labels a month',
+                  max,
+              );
+    }
+
     return max === null
         ? t('Unlimited products')
         : tc(':count product|:count products', max);
